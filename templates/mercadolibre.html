@@ -77,10 +77,11 @@
 <label for="meli-test-sale-format">Formato de venta</label><input id="meli-test-sale-format" name="sale_format" value="{{ test_values.get('sale_format','Unidad') }}">
 <label for="meli-test-special-packaging">Empaque especial</label><select id="meli-test-special-packaging" name="special_packaging"><option value="">No informar</option><option value="Sin empaque especial" {% if test_values.get('special_packaging')=='Sin empaque especial' %}selected{% endif %}>Sin empaque especial</option><option value="Con empaque especial" {% if test_values.get('special_packaging')=='Con empaque especial' %}selected{% endif %}>Con empaque especial</option></select>
 <h4>Medidas del paquete y envío</h4>
-<label for="meli-test-package-width">Ancho del paquete (cm)</label><input id="meli-test-package-width" name="package_width" type="number" min="0" step="0.1" value="{{ test_values.get('package_width','') }}">
-<label for="meli-test-package-height">Alto del paquete (cm)</label><input id="meli-test-package-height" name="package_height" type="number" min="0" step="0.1" value="{{ test_values.get('package_height','') }}">
-<label for="meli-test-package-depth">Largo/profundidad del paquete (cm)</label><input id="meli-test-package-depth" name="package_depth" type="number" min="0" step="0.1" value="{{ test_values.get('package_depth','') }}">
-<label for="meli-test-package-weight">Peso del paquete (kg)</label><input id="meli-test-package-weight" name="package_weight_kg" type="number" min="0" step="0.001" value="{{ test_values.get('package_weight_kg','') }}">
+<p class="field-hint">Mercado Libre exige las cuatro medidas del paquete: ancho, alto y largo en centímetros enteros, más peso. El sistema agrega automáticamente “cm” y convierte el peso ingresado en kg a gramos.</p>
+<label for="meli-test-package-width">Ancho del paquete (cm, entero)</label><input id="meli-test-package-width" name="package_width" type="number" min="1" step="1" required value="{{ test_values.get('package_width','') }}">
+<label for="meli-test-package-height">Alto del paquete (cm, entero)</label><input id="meli-test-package-height" name="package_height" type="number" min="1" step="1" required value="{{ test_values.get('package_height','') }}">
+<label for="meli-test-package-depth">Largo del paquete (cm, entero)</label><input id="meli-test-package-depth" name="package_depth" type="number" min="1" step="1" required value="{{ test_values.get('package_depth','') }}">
+<label for="meli-test-package-weight">Peso del paquete (kg; por ejemplo 0.250 para 250 g)</label><input id="meli-test-package-weight" name="package_weight_kg" type="number" min="0.001" step="0.001" required value="{{ test_values.get('package_weight_kg','') }}">
 <label><input type="checkbox" name="free_shipping" {% if test_values.get('free_shipping')=='on' %}checked{% endif %}> Envío gratis</label>
 <label><input type="checkbox" name="local_pick_up" {% if test_values.get('local_pick_up')=='on' %}checked{% endif %}> Retiro en persona</label>
 <label for="meli-test-warranty-type">Tipo de garantía (opcional)</label><input id="meli-test-warranty-type" name="warranty_type" value="{{ test_values.get('warranty_type','') }}">

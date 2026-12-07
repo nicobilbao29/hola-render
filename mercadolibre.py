@@ -349,7 +349,7 @@ def install(app, db, private):
         'COMPOSITION','MATERIAL','SHAPE','FORM','FRINGE','WITH_FRINGES','HOOD','WITH_HOOD','IS_3_IN_1','THREE_IN_ONE',
         'WIDTH','PRODUCT_WIDTH','LENGTH','PRODUCT_LENGTH','GTIN','EAN','UPC','SELLER_SKU','SALE_FORMAT','SALE_UNIT',
         'COLOR','MAIN_COLOR','SIZE','SIZE_GRID_ID','SIZE_GRID_ROW_ID','SELLER_PACKAGE_WIDTH','SELLER_PACKAGE_HEIGHT',
-        'SELLER_PACKAGE_LENGTH','SELLER_PACKAGE_WEIGHT','PACKAGE_TYPE','SELLER_PACKAGE_TYPE','PACKAGING_TYPE'
+        'SELLER_PACKAGE_LENGTH','SELLER_PACKAGE_WEIGHT','PACKAGE_TYPE','SELLER_PACKAGE_TYPE','PACKAGING_TYPE','UNITS_PER_PACK'
     }
     def render_dashboard(test_query='', category_result=None, validation_result=None, required_attributes=None, test_values=None):
         with state_db() as c:
@@ -468,32 +468,56 @@ def install(app, db, private):
             (['IS_3_IN_1','THREE_IN_ONE'],'Sí' if request.form.get('three_in_one')=='on' else 'No' if request.form.get('three_in_one')=='off' else ''),
             (['WIDTH','PRODUCT_WIDTH'],request.form.get('product_width','').strip()),(['LENGTH','PRODUCT_LENGTH'],request.form.get('product_length','').strip()),
             (['GTIN','EAN','UPC'],request.form.get('gtin','').strip()),(['SELLER_SKU'],request.form.get('sku','').strip()),
-            (['SALE_FORMAT','SALE_UNIT'],request.form.get('sale_format','').strip()),(['COLOR','MAIN_COLOR'],request.form.get('color','').strip()),
+            (['SALE_FORMAT','SALE_UNIT'],request.form.get('sale_format','').strip()),(['UNITS_PER_PACK'],'1'),(['COLOR','MAIN_COLOR'],request.form.get('color','').strip()),
             (['SIZE'],request.form.get('size','').strip()),(['SIZE_GRID_ID'],request.form.get('size_grid_id','').strip()),
             (['SIZE_GRID_ROW_ID'],request.form.get('size_grid_row_id','').strip()),
-            (['SELLER_PACKAGE_WIDTH'],request.form.get('package_width','').strip()),(['SELLER_PACKAGE_HEIGHT'],request.form.get('package_height','').strip()),
-            (['SELLER_PACKAGE_LENGTH'],request.form.get('package_depth','').strip()),(['PACKAGE_TYPE','SELLER_PACKAGE_TYPE','PACKAGING_TYPE'],request.form.get('special_packaging','').strip())
+            (['PACKAGE_TYPE','SELLER_PACKAGE_TYPE','PACKAGING_TYPE'],request.form.get('special_packaging','').strip())
         ]
         for ids,value in manual_attributes:
             add_attribute(ids,value)
-        weight_kg=request.form.get('package_weight_kg','').strip()
-        if weight_kg:
+        # El producto probado se vende por unidad; la API devuelve esta
+        # recomendación condicional en la categoría del usuario.
+        sale_format_value=request.form.get('sale_format','Unidad').strip() or 'Unidad'
+        if not any(item['id']=='SALE_FORMAT' for item in attrs):
+            attrs.append({'id':'SALE_FORMAT','value_name':sale_format_value})
+        if not any(item['id']=='UNITS_PER_PACK' for item in attrs):
+            attrs.append({'id':'UNITS_PER_PACK','value_name':'1'})
+        # Para Mercado Envíos 2 estos cuatro atributos son obligatorios aunque
+        # la categoría no los marque como required. La API exige números
+        # enteros expresados como "80 cm" y "500 g".
+        package_fields=(('package_width','ancho del paquete'),('package_height','alto del paquete'),('package_depth','largo del paquete'))
+        package_values={}
+        for field,label in package_fields:
+            raw=request.form.get(field,'').strip()
             try:
-                weight_grams=round(float(weight_kg)*1000)
-                if weight_grams>0:
-                    add_attribute(['SELLER_PACKAGE_WEIGHT'],weight_grams)
-            except ValueError:
-                return render_dashboard(test_values=request.form.to_dict(),required_attributes=required,validation_result={'status':'Dato inválido','body':{'field':'package_weight_kg'},'summary':'Ingresa el peso del paquete en kilogramos.','ok':False})
+                number=Decimal(raw)
+                if not number.is_finite() or number<=0 or number!=number.to_integral_value():
+                    raise InvalidOperation
+                package_values[field]=int(number)
+            except (InvalidOperation,ValueError):
+                return render_dashboard(test_values=request.form.to_dict(),required_attributes=required,validation_result={'status':'Dato inválido','body':{'field':field},'summary':f'Ingresa el {label} en centímetros, como número entero (por ejemplo, 30). Mercado Libre exige centímetros enteros.','ok':False})
+        weight_kg=request.form.get('package_weight_kg','').strip()
+        try:
+            weight_g=Decimal(weight_kg)*1000
+            if not weight_g.is_finite() or weight_g<=0 or weight_g!=weight_g.to_integral_value():
+                raise InvalidOperation
+            weight_grams=int(weight_g)
+        except (InvalidOperation,ValueError):
+            return render_dashboard(test_values=request.form.to_dict(),required_attributes=required,validation_result={'status':'Dato inválido','body':{'field':'package_weight_kg'},'summary':'Ingresa el peso del paquete en kg, con precisión de gramos (por ejemplo, 0.250 para 250 g).','ok':False})
+        package_attributes={
+            'SELLER_PACKAGE_WIDTH':f"{package_values['package_width']} cm",
+            'SELLER_PACKAGE_HEIGHT':f"{package_values['package_height']} cm",
+            'SELLER_PACKAGE_LENGTH':f"{package_values['package_depth']} cm",
+            'SELLER_PACKAGE_WEIGHT':f'{weight_grams} g',
+        }
+        for aid,value in package_attributes.items():
+            attrs=[item for item in attrs if item['id']!=aid]
+            attrs.append({'id':aid,'value_name':value})
         present={a['id'] for a in attrs}
         missing=[a for a in required if a.get('id') not in present]
         if missing:
             return render_dashboard(required_attributes=required,test_values=request.form.to_dict(),validation_result={'status':'Faltan campos','body':{'missing_attributes':[{'id':a.get('id'),'name':a.get('name')} for a in missing]},'summary':'Completa los campos obligatorios que aparecen debajo y vuelve a validar.','ok':False})
         payload={'family_name':family_name,'domain_id':domain_id,'category_id':category_id,'price':int(price),'currency_id':'CLP','available_quantity':quantity,'buying_mode':'buy_it_now','listing_type_id':listing_type,'condition':condition,'attributes':attrs,'shipping':{'mode':'me2','local_pick_up':request.form.get('local_pick_up')=='on','free_shipping':request.form.get('free_shipping')=='on'}}
-        package_height=request.form.get('package_height','').strip()
-        package_width=request.form.get('package_width','').strip()
-        package_depth=request.form.get('package_depth','').strip()
-        if package_height and package_width and package_depth and weight_kg:
-            payload['shipping']['dimensions']=f'{package_height}x{package_width}x{package_depth},{weight_grams}'
         warranty_type=request.form.get('warranty_type','').strip()
         warranty_time=request.form.get('warranty_time','').strip()
         if warranty_type:
