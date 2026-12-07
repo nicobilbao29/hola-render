@@ -9,6 +9,56 @@
 {% if connected %}<form method="post" action="{{ url_for('meli.sync') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button marketplace">Importar y actualizar productos →</button></form>{% endif %}
 {% if connected or has_imports %}<section class="new-category" id="cambiar-cuenta"><h2>Cambiar cuenta de Mercado Libre</h2><p>Esto desconecta la cuenta actual de este catálogo y oculta los productos importados. Sus datos se conservan. Los productos manuales no cambian. No elimina publicaciones ni revoca el permiso en Mercado Libre.</p><form method="post" action="{{ url_for('meli.disconnect') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><div class="checks"><label><input type="checkbox" name="confirmar" value="si" required> Entiendo que se ocultarán los productos importados y se cancelarán sus tareas pendientes.</label></div><button class="button outline">Desconectar para cambiar cuenta</button></form><p class="field-hint">Después abre una ventana privada, inicia sesión en Mercado Libre con el vendedor correcto, entra al administrador del catálogo en esa misma ventana y pulsa Conectar mi cuenta.</p></section>{% endif %}
 </section>
+{% if connected %}
+<section class="panel form-panel">
+<h2>Prueba de comunicación con Mercado Libre</h2>
+<p>Usa la conexión existente del catálogo. La consulta busca categorías y el envío solo valida los datos: <strong>no crea ni publica productos</strong>. La validación requiere permiso de lectura y escritura para Publicación y sincronización en la aplicación.</p>
+
+<h3>1. Consultar categorías</h3>
+<form method="post" action="{{ url_for('meli.test_consult') }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label for="meli-test-q">Título del producto</label>
+<input id="meli-test-q" name="q" value="{{ test_query }}" maxlength="160" required placeholder="Ej.: chal de fiesta dorado">
+<button class="button dark">Consultar en Mercado Libre</button>
+</form>
+{% if category_result is not none %}
+<p class="message {{ 'success' if category_result.ok else 'error' }}"><strong>GET respondió HTTP {{ category_result.status }}.</strong></p>
+{% if category_result.body is sequence and category_result.body is not string %}
+{% if category_result.body %}<div class="test-categories">{% for item in category_result.body %}
+<div class="test-category"><strong>{{ item.category_name or 'Categoría sugerida' }}</strong> · <code>{{ item.category_id }}</code>
+{% if item.category_id %}<button type="button" class="button outline small" data-category="{{ item.category_id }}" onclick="document.getElementById('meli-test-category').value=this.dataset.category">Usar esta categoría</button>{% endif %}</div>
+{% endfor %}</div>{% else %}<p>Mercado Libre respondió, pero no encontró categorías para ese título.</p>{% endif %}
+<details><summary>Ver respuesta completa</summary><pre>{{ category_result.body|tojson(indent=2) }}</pre></details>
+{% elif category_result.body %}<pre>{{ category_result.body|tojson(indent=2) }}</pre>{% endif %}
+{% endif %}
+
+<hr>
+<h3>2. Enviar datos para validar (no publica)</h3>
+<p>Completa un ejemplo. Mercado Libre devolverá HTTP 204 si los datos pasan; si no, mostrará qué falta corregir.</p>
+<form method="post" action="{{ url_for('meli.test_validate') }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label for="meli-test-title">Título (máx. 60 caracteres)</label>
+<input id="meli-test-title" name="title" maxlength="60" required placeholder="Producto de prueba">
+<label for="meli-test-category">ID de categoría</label>
+<input id="meli-test-category" name="category_id" required placeholder="Selecciona una sugerencia arriba">
+<label for="meli-test-price">Precio en CLP</label>
+<input id="meli-test-price" name="price" type="number" min="1" step="1" required placeholder="9990">
+<label for="meli-test-quantity">Cantidad</label>
+<input id="meli-test-quantity" name="quantity" type="number" min="1" value="1" required>
+<label for="meli-test-listing">Tipo de publicación</label>
+<input id="meli-test-listing" name="listing_type_id" value="gold_special" maxlength="40" required>
+<label for="meli-test-description">Descripción (opcional)</label>
+<textarea id="meli-test-description" name="description" maxlength="5000" placeholder="Descripción breve"></textarea>
+<label for="meli-test-picture">URL HTTPS pública de una foto (opcional)</label>
+<input id="meli-test-picture" name="picture_url" type="url" placeholder="https://...">
+<button class="button marketplace">Enviar POST de validación</button>
+</form>
+{% if validation_result is not none %}
+<p class="message {{ 'success' if validation_result.ok else 'error' }}"><strong>HTTP {{ validation_result.status }}:</strong> {{ validation_result.summary }}</p>
+{% if validation_result.body %}<details open><summary>Respuesta de Mercado Libre</summary><pre>{{ validation_result.body|tojson(indent=2) }}</pre></details>{% endif %}
+{% endif %}
+</section>
+{% endif %}
 <section class="panel"><h2>Estado de sincronización</h2><p><strong>Publicaciones vinculadas:</strong> {{ imported }} · <strong>Pendientes:</strong> {{ pending }}</p><p><strong>Último producto actualizado:</strong> {{ last or 'Aún sin sincronizar' }}{% if last %} (UTC){% endif %}</p>{% if scanning %}<p>Buscando publicaciones para importar…</p>{% endif %}
 {% if error %}<p class="message error">{{ error }}</p>{% endif %}
 {% if failures %}<ul>{% for f in failures %}<li>{{ f.item_id }}: {{ f.error }}</li>{% endfor %}</ul>{% endif %}

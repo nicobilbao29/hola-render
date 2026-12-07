@@ -69,6 +69,41 @@ def api_request(path, token=None, form=None):
         raise MeliError('No se pudo consultar Mercado Libre. Reintenta en unos minutos.') from None
 
 
+def api_test_request(path, token, method='GET', payload=None):
+    """Consulta endpoints fijos de prueba y conserva el status/body sin seguir redirects."""
+    allowed = (method == 'GET' and path.startswith('/sites/MLC/domain_discovery/search?')) or (
+        method == 'POST' and path == '/items/validate' and isinstance(payload, dict)
+    )
+    if not allowed or not token:
+        raise MeliError('Solicitud de prueba no válida.')
+    headers = {'Accept': 'application/json', 'Authorization': 'Bearer ' + token,
+               'User-Agent': 'YAProductosCatalogo/2.0'}
+    body = None
+    if payload is not None:
+        body = json.dumps(payload, ensure_ascii=False).encode('utf-8')
+        headers['Content-Type'] = 'application/json'
+    req = Request(API + path, data=body, headers=headers, method=method)
+    try:
+        with build_opener(SinRedirecciones()).open(req, timeout=15) as response:
+            status = response.status
+            raw = response.read(256 * 1024 + 1)
+    except HTTPError as error:
+        status = error.code
+        raw = error.read(256 * 1024 + 1)
+    except (URLError, OSError, TimeoutError) as error:
+        raise MeliError('No se pudo llegar a la API de Mercado Libre. Reintenta en unos minutos.') from None
+    if len(raw) > 256 * 1024:
+        raise MeliError('La respuesta de prueba de Mercado Libre supera el límite permitido.')
+    if not raw:
+        result = None
+    else:
+        try:
+            result = json.loads(raw)
+        except json.JSONDecodeError:
+            result = raw.decode('utf-8', errors='replace')[:5000]
+    return status, result
+
+
 def install(app, db, private):
     app.config.setdefault('ML_CLIENT_ID',os.environ.get('ML_CLIENT_ID',''))
     app.config.setdefault('ML_CLIENT_SECRET',os.environ.get('ML_CLIENT_SECRET',''))
@@ -309,16 +344,76 @@ def install(app, db, private):
                 threading.Thread(target=loop,daemon=True,name='mercadolibre-sync').start()
 
     bp=Blueprint('meli',__name__)
-    @bp.get('/admin/mercadolibre')
-    @private
-    def dashboard():
+    def render_dashboard(test_query='', category_result=None, validation_result=None):
         with state_db() as c:
             pending=c.execute('SELECT COUNT(*) FROM pendientes').fetchone()[0]
             failures=c.execute("SELECT item_id,error FROM pendientes WHERE error!='' ORDER BY item_id LIMIT 10").fetchall()
         with db() as c:
             imported=c.execute('SELECT COUNT(*) FROM catalogo_ml_items WHERE seller_id=?',(get('seller'),)).fetchone()[0]
             has_imports=bool(c.execute('SELECT 1 FROM catalogo_ml_items LIMIT 1').fetchone())
-        return render_template('mercadolibre.html',ready=configured(),connected=bool(get('refresh')),has_imports=has_imports,seller=get('seller'),nickname=get('nickname'),expected_seller=app.config['ML_EXPECTED_SELLER_ID'],last=get('last'),pending=pending,failures=failures,imported=imported,error=get('error'),scanning=get('scan_requested')=='1',redirect_uri=app.config['ML_REDIRECT_URI'])
+        return render_template('mercadolibre.html',ready=configured(),connected=bool(get('refresh')),has_imports=has_imports,seller=get('seller'),nickname=get('nickname'),expected_seller=app.config['ML_EXPECTED_SELLER_ID'],last=get('last'),pending=pending,failures=failures,imported=imported,error=get('error'),scanning=get('scan_requested')=='1',redirect_uri=app.config['ML_REDIRECT_URI'],test_query=test_query,category_result=category_result,validation_result=validation_result)
+
+    @bp.get('/admin/mercadolibre')
+    @private
+    def dashboard():
+        return render_dashboard()
+
+    @bp.post('/admin/mercadolibre/prueba/consultar')
+    @private
+    def test_consult():
+        query=request.form.get('q','').strip()
+        if not query or len(query)>160:
+            flash('Escribe un título de hasta 160 caracteres para consultar categorías.','error')
+            return redirect(url_for('meli.dashboard'))
+        if not get('refresh'):
+            flash('Primero conecta la cuenta de Mercado Libre desde este catálogo.','error')
+            return redirect(url_for('meli.dashboard'))
+        try:
+            path='/sites/MLC/domain_discovery/search?'+urlencode({'q':query})
+            status,body=api_test_request(path,access_token(),method='GET')
+            return render_dashboard(test_query=query,category_result={'status':status,'body':body,'ok':status<400})
+        except MeliError as error:
+            return render_dashboard(test_query=query,category_result={'status':error.status or 'Error','body':str(error),'ok':False})
+
+    @bp.post('/admin/mercadolibre/prueba/validar')
+    @private
+    def test_validate():
+        title=request.form.get('title','').strip()
+        category_id=request.form.get('category_id','').strip()
+        description=request.form.get('description','').strip()
+        picture=request.form.get('picture_url','').strip()
+        listing_type=request.form.get('listing_type_id','gold_special').strip()
+        try:
+            price=Decimal(request.form.get('price','')).quantize(Decimal('1'),rounding=ROUND_HALF_UP)
+            quantity=int(request.form.get('quantity','1'))
+        except (InvalidOperation,ValueError):
+            flash('Revisa el precio y la cantidad antes de enviar la validación.','error')
+            return redirect(url_for('meli.dashboard'))
+        if not title or len(title)>60 or not re.fullmatch(r'MLC[0-9]{1,12}',category_id) or not price.is_finite() or price<=0 or price>Decimal('999999999') or not 1<=quantity<=99999 or not re.fullmatch(r'[a-z0-9_]{1,40}',listing_type) or len(description)>5000:
+            flash('Revisa título (máx. 60), categoría MLC, precio, cantidad, tipo y descripción.','error')
+            return redirect(url_for('meli.dashboard'))
+        if picture:
+            try:
+                image=urlsplit(picture)
+                if image.scheme!='https' or not image.hostname or image.username or image.password or image.port not in (None,443) or image.fragment:
+                    raise ValueError()
+            except ValueError:
+                flash('La foto debe ser una URL HTTPS pública válida.','error')
+                return redirect(url_for('meli.dashboard'))
+        if not get('refresh'):
+            flash('Primero conecta la cuenta de Mercado Libre desde este catálogo.','error')
+            return redirect(url_for('meli.dashboard'))
+        payload={'site_id':'MLC','title':title,'category_id':category_id,'price':int(price),'currency_id':'CLP','available_quantity':quantity,'buying_mode':'buy_it_now','listing_type_id':listing_type,'condition':'new'}
+        if description:
+            payload['description']=description
+        if picture:
+            payload['pictures']=[{'source':picture}]
+        try:
+            status,body=api_test_request('/items/validate',access_token(),method='POST',payload=payload)
+            summary='Validación correcta. No se creó ni publicó ningún producto.' if status==204 else 'Mercado Libre recibió el POST. No se creó ningún producto; revisa la respuesta.'
+            return render_dashboard(validation_result={'status':status,'body':body,'summary':summary,'ok':status<400})
+        except MeliError as error:
+            return render_dashboard(validation_result={'status':error.status or 'Error','body':str(error),'summary':'No se pudo completar la validación.','ok':False})
 
     @bp.post('/admin/mercadolibre/conectar')
     @private

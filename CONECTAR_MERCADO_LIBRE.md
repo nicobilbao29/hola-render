@@ -1,6 +1,14 @@
 # Conectar tu catálogo con Mercado Libre
 
-Ya registraste la aplicación. Ahora falta publicar esta versión y configurar sus credenciales. La conexión real solo se puede comprobar después de autorizar tu cuenta; las pruebas incluidas usan respuestas simuladas de la API.
+## Probar consultas y validación de productos
+
+En el panel de administración, abre **Mercado Libre** y conecta la cuenta del catálogo como siempre. Debajo aparecerá una sección de prueba que reutiliza esa conexión para buscar categorías y enviar un ejemplo a `POST /items/validate`. Esa llamada valida el contenido y no crea ni publica productos.
+
+Esta prueba usa la autorización y el callback existentes del catálogo. No cambies `ML_REDIRECT_URI` ni la URL registrada para el catálogo en Mercado Libre Developers.
+
+La validación por POST requiere que la aplicación tenga permiso de lectura y escritura en **Publicación y sincronización**. Si el POST devuelve HTTP 403, revisa ese permiso en la aplicación y vuelve a autorizar desde el panel del catálogo. No hace falta desconectar la cuenta ni cambiar el callback.
+
+La sección nueva del panel consulta la API real de Mercado Libre usando el token que ya guarda el catálogo. Para probarla, publica esta versión y usa el panel de administración; no hace falta registrar otra aplicación ni cambiar la URL de retorno.
 
 ## 1. Respalda y actualiza tu carpeta actual
 
