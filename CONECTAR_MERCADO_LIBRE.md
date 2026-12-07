@@ -2,7 +2,7 @@
 
 ## Probar consultas y validación de productos
 
-En el panel de administración, abre **Mercado Libre** y conecta la cuenta del catálogo como siempre. Debajo aparecerá una sección de prueba que reutiliza esa conexión para buscar categorías y enviar un ejemplo a `POST /items/validate`. Esa llamada valida el contenido y no crea ni publica productos.
+En el panel de administración, abre **Mercado Libre** y conecta la cuenta del catálogo como siempre. Debajo aparecerá una sección de prueba que reutiliza esa conexión para buscar categorías, consultar los atributos obligatorios de la categoría elegida y enviar un ejemplo a `POST /items/validate`. Esa llamada valida el contenido y no crea ni publica productos. Para cuentas activadas en User Products, el formulario envía `family_name` y atributos de categoría; Mercado Libre genera el título, por eso no se incluye `title`.
 
 Esta prueba usa la autorización y el callback existentes del catálogo. No cambies `ML_REDIRECT_URI` ni la URL registrada para el catálogo en Mercado Libre Developers.
 

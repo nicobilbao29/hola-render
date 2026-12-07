@@ -26,7 +26,7 @@
 {% if category_result.body is sequence and category_result.body is not string %}
 {% if category_result.body %}<div class="test-categories">{% for item in category_result.body %}
 <div class="test-category"><strong>{{ item.category_name or 'Categoría sugerida' }}</strong> · <code>{{ item.category_id }}</code>
-{% if item.category_id %}<button type="button" class="button outline small" data-category="{{ item.category_id }}" onclick="document.getElementById('meli-test-category').value=this.dataset.category">Usar esta categoría</button>{% endif %}</div>
+{% if item.category_id %}<button type="button" class="button outline small" data-category="{{ item.category_id }}" data-domain="{{ item.domain_id or '' }}" onclick="document.getElementById('meli-test-category').value=this.dataset.category;document.getElementById('meli-test-domain').value=this.dataset.domain">Usar esta categoría</button>{% endif %}</div>
 {% endfor %}</div>{% else %}<p>Mercado Libre respondió, pero no encontró categorías para ese título.</p>{% endif %}
 <details><summary>Ver respuesta completa</summary><pre>{{ category_result.body|tojson(indent=2) }}</pre></details>
 {% elif category_result.body %}<pre>{{ category_result.body|tojson(indent=2) }}</pre>{% endif %}
@@ -34,26 +34,31 @@
 
 <hr>
 <h3>2. Enviar datos para validar (no publica)</h3>
-<p>Completa un ejemplo. Mercado Libre devolverá HTTP 204 si los datos pasan; si no, mostrará qué falta corregir.</p>
+<p>Completa los datos y carga los campos obligatorios de la categoría. Esta cuenta genera el título automáticamente y requiere atributos de producto.</p>
 <form method="post" action="{{ url_for('meli.test_validate') }}">
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-<label for="meli-test-title">Título (máx. 60 caracteres)</label>
-<input id="meli-test-title" name="title" maxlength="60" required placeholder="Producto de prueba">
-<label for="meli-test-family-name">Nombre de familia (máx. 60 caracteres)</label>
-<input id="meli-test-family-name" name="family_name" maxlength="60" required placeholder="Ej.: Chal de fiesta">
+<label for="meli-test-family-name">Nombre de familia</label>
+<input id="meli-test-family-name" name="family_name" maxlength="120" required value="{{ test_values.get('family_name','') }}" placeholder="Ej.: Chal de fiesta">
 <p class="field-hint">Usa un nombre genérico para agrupar productos de la misma familia. Por ejemplo, “Chal de fiesta” para distintos colores.</p>
 <label for="meli-test-category">ID de categoría</label>
-<input id="meli-test-category" name="category_id" required placeholder="Selecciona una sugerencia arriba">
+<input id="meli-test-category" name="category_id" required value="{{ test_values.get('category_id','') }}" placeholder="Selecciona una sugerencia arriba">
+<label for="meli-test-domain">ID de dominio</label>
+<input id="meli-test-domain" name="domain_id" required value="{{ test_values.get('domain_id','') }}" placeholder="Se completa al elegir una sugerencia">
 <label for="meli-test-price">Precio en CLP</label>
-<input id="meli-test-price" name="price" type="number" min="1" step="1" required placeholder="9990">
+<input id="meli-test-price" name="price" type="number" min="1" step="1" required value="{{ test_values.get('price','') }}" placeholder="9990">
 <label for="meli-test-quantity">Cantidad</label>
-<input id="meli-test-quantity" name="quantity" type="number" min="1" value="1" required>
+<input id="meli-test-quantity" name="quantity" type="number" min="1" value="{{ test_values.get('quantity','1') }}" required>
 <label for="meli-test-listing">Tipo de publicación</label>
-<input id="meli-test-listing" name="listing_type_id" value="gold_special" maxlength="40" required>
-<label for="meli-test-description">Descripción (opcional)</label>
-<textarea id="meli-test-description" name="description" maxlength="5000" placeholder="Descripción breve"></textarea>
+<input id="meli-test-listing" name="listing_type_id" value="{{ test_values.get('listing_type_id','gold_special') }}" maxlength="40" required>
 <label for="meli-test-picture">URL HTTPS pública de una foto (opcional)</label>
-<input id="meli-test-picture" name="picture_url" type="url" placeholder="https://...">
+<input id="meli-test-picture" name="picture_url" type="url" value="{{ test_values.get('picture_url','') }}" placeholder="https://...">
+<button class="button outline" type="submit" formmethod="post" formaction="{{ url_for('meli.test_attributes') }}" formnovalidate>Cargar campos obligatorios de la categoría</button>
+{% if required_attributes %}<h4>Campos obligatorios informados por Mercado Libre</h4>
+{% for attribute in required_attributes %}
+<label for="meli-attr-{{ attribute.id }}">{{ attribute.name }} ({{ attribute.id }})</label>
+<input id="meli-attr-{{ attribute.id }}" name="attribute_{{ attribute.id }}" value="{{ test_values.get('attribute_' ~ attribute.id,'') }}" list="meli-attr-options-{{ loop.index }}" required placeholder="Escribe o selecciona el valor">
+{% if attribute.values %}<datalist id="meli-attr-options-{{ loop.index }}">{% for option in attribute.values[:100] %}<option value="{{ option.name }}">{% endfor %}</datalist>{% endif %}
+{% endfor %}{% endif %}
 <button class="button marketplace">Enviar POST de validación</button>
 </form>
 {% if validation_result is not none %}

@@ -71,7 +71,7 @@ def api_request(path, token=None, form=None):
 
 def api_test_request(path, token, method='GET', payload=None):
     """Consulta endpoints fijos de prueba y conserva el status/body sin seguir redirects."""
-    allowed = (method == 'GET' and path.startswith('/sites/MLC/domain_discovery/search?')) or (
+    allowed = (method == 'GET' and (path.startswith('/sites/MLC/domain_discovery/search?') or re.fullmatch(r'/categories/MLC[0-9]{1,12}/attributes', path))) or (
         method == 'POST' and path == '/items/validate' and isinstance(payload, dict)
     )
     if not allowed or not token:
@@ -344,14 +344,14 @@ def install(app, db, private):
                 threading.Thread(target=loop,daemon=True,name='mercadolibre-sync').start()
 
     bp=Blueprint('meli',__name__)
-    def render_dashboard(test_query='', category_result=None, validation_result=None):
+    def render_dashboard(test_query='', category_result=None, validation_result=None, required_attributes=None, test_values=None):
         with state_db() as c:
             pending=c.execute('SELECT COUNT(*) FROM pendientes').fetchone()[0]
             failures=c.execute("SELECT item_id,error FROM pendientes WHERE error!='' ORDER BY item_id LIMIT 10").fetchall()
         with db() as c:
             imported=c.execute('SELECT COUNT(*) FROM catalogo_ml_items WHERE seller_id=?',(get('seller'),)).fetchone()[0]
             has_imports=bool(c.execute('SELECT 1 FROM catalogo_ml_items LIMIT 1').fetchone())
-        return render_template('mercadolibre.html',ready=configured(),connected=bool(get('refresh')),has_imports=has_imports,seller=get('seller'),nickname=get('nickname'),expected_seller=app.config['ML_EXPECTED_SELLER_ID'],last=get('last'),pending=pending,failures=failures,imported=imported,error=get('error'),scanning=get('scan_requested')=='1',redirect_uri=app.config['ML_REDIRECT_URI'],test_query=test_query,category_result=category_result,validation_result=validation_result)
+        return render_template('mercadolibre.html',ready=configured(),connected=bool(get('refresh')),has_imports=has_imports,seller=get('seller'),nickname=get('nickname'),expected_seller=app.config['ML_EXPECTED_SELLER_ID'],last=get('last'),pending=pending,failures=failures,imported=imported,error=get('error'),scanning=get('scan_requested')=='1',redirect_uri=app.config['ML_REDIRECT_URI'],test_query=test_query,category_result=category_result,validation_result=validation_result,required_attributes=required_attributes or [],test_values=test_values or {})
 
     @bp.get('/admin/mercadolibre')
     @private
@@ -375,13 +375,31 @@ def install(app, db, private):
         except MeliError as error:
             return render_dashboard(test_query=query,category_result={'status':error.status or 'Error','body':str(error),'ok':False})
 
+    @bp.post('/admin/mercadolibre/prueba/atributos')
+    @private
+    def test_attributes():
+        category_id=request.form.get('category_id','').strip()
+        if not re.fullmatch(r'MLC[0-9]{1,12}',category_id):
+            flash('Primero elige una categoría válida de Mercado Libre.','error')
+            return redirect(url_for('meli.dashboard'))
+        if not get('refresh'):
+            flash('Primero conecta la cuenta de Mercado Libre desde este catálogo.','error')
+            return redirect(url_for('meli.dashboard'))
+        try:
+            status,body=api_test_request(f'/categories/{category_id}/attributes',access_token(),method='GET')
+            if status<400 and isinstance(body,list):
+                required=[a for a in body if isinstance(a,dict) and (a.get('tags',{}).get('required') or a.get('tags',{}).get('new_required'))]
+                return render_dashboard(required_attributes=required,test_values=request.form.to_dict(),validation_result={'status':status,'body':{'required_attributes':[{'id':a.get('id'),'name':a.get('name')} for a in required]},'summary':f'Mercado Libre indicó {len(required)} campos obligatorios para esta categoría. Completa los campos y vuelve a validar.','ok':True})
+            return render_dashboard(test_values=request.form.to_dict(),validation_result={'status':status,'body':body,'summary':'No se pudieron cargar los atributos de esta categoría.','ok':False})
+        except MeliError as error:
+            return render_dashboard(test_values=request.form.to_dict(),validation_result={'status':error.status or 'Error','body':str(error),'summary':'No se pudieron cargar los atributos de esta categoría.','ok':False})
+
     @bp.post('/admin/mercadolibre/prueba/validar')
     @private
     def test_validate():
-        title=request.form.get('title','').strip()
         family_name=request.form.get('family_name','').strip()
         category_id=request.form.get('category_id','').strip()
-        description=request.form.get('description','').strip()
+        domain_id=request.form.get('domain_id','').strip()
         picture=request.form.get('picture_url','').strip()
         listing_type=request.form.get('listing_type_id','gold_special').strip()
         try:
@@ -390,8 +408,8 @@ def install(app, db, private):
         except (InvalidOperation,ValueError):
             flash('Revisa el precio y la cantidad antes de enviar la validación.','error')
             return redirect(url_for('meli.dashboard'))
-        if not title or len(title)>60 or not family_name or len(family_name)>60 or not re.fullmatch(r'MLC[0-9]{1,12}',category_id) or not price.is_finite() or price<=0 or price>Decimal('999999999') or not 1<=quantity<=99999 or not re.fullmatch(r'[a-z0-9_]{1,40}',listing_type) or len(description)>5000:
-            flash('Revisa título y nombre de familia (máx. 60), categoría MLC, precio, cantidad, tipo y descripción.','error')
+        if not family_name or len(family_name)>120 or not re.fullmatch(r'MLC[0-9]{1,12}',category_id) or not re.fullmatch(r'MLC-[A-Z0-9_-]{1,100}',domain_id) or not price.is_finite() or price<=0 or price>Decimal('999999999') or not 1<=quantity<=99999 or not re.fullmatch(r'[a-z0-9_]{1,40}',listing_type):
+            flash('Revisa nombre de familia, categoría, dominio, precio, cantidad y tipo. Elige la categoría desde las sugerencias para completar el dominio.','error')
             return redirect(url_for('meli.dashboard'))
         if picture:
             try:
@@ -404,17 +422,38 @@ def install(app, db, private):
         if not get('refresh'):
             flash('Primero conecta la cuenta de Mercado Libre desde este catálogo.','error')
             return redirect(url_for('meli.dashboard'))
-        payload={'site_id':'MLC','title':title,'family_name':family_name,'category_id':category_id,'price':int(price),'currency_id':'CLP','available_quantity':quantity,'buying_mode':'buy_it_now','listing_type_id':listing_type,'condition':'new'}
-        if description:
-            payload['description']=description
+        try:
+            attr_status,attr_body=api_test_request(f'/categories/{category_id}/attributes',access_token(),method='GET')
+            if attr_status>=400 or not isinstance(attr_body,list):
+                return render_dashboard(test_values=request.form.to_dict(),validation_result={'status':attr_status,'body':attr_body,'summary':'No se pudieron consultar los campos obligatorios de la categoría.','ok':False})
+        except MeliError as error:
+            return render_dashboard(test_values=request.form.to_dict(),validation_result={'status':error.status or 'Error','body':str(error),'summary':'No se pudieron consultar los campos obligatorios de la categoría.','ok':False})
+        required=[a for a in attr_body if isinstance(a,dict) and (a.get('tags',{}).get('required') or a.get('tags',{}).get('new_required'))]
+        attrs=[]
+        for spec in required:
+            aid=spec.get('id')
+            raw=request.form.get('attribute_'+str(aid),'').strip()
+            if not aid or not raw:
+                continue
+            value={'id':aid,'value_name':raw}
+            for option in spec.get('values',[]):
+                if str(option.get('name','')).casefold()==raw.casefold() and option.get('id') is not None:
+                    value={'id':aid,'value_id':option['id'],'value_name':option.get('name',raw)}
+                    break
+            attrs.append(value)
+        present={a['id'] for a in attrs}
+        missing=[a for a in required if a.get('id') not in present]
+        if missing:
+            return render_dashboard(required_attributes=required,test_values=request.form.to_dict(),validation_result={'status':'Faltan campos','body':{'missing_attributes':[{'id':a.get('id'),'name':a.get('name')} for a in missing]},'summary':'Completa los campos obligatorios que aparecen debajo y vuelve a validar.','ok':False})
+        payload={'family_name':family_name,'domain_id':domain_id,'category_id':category_id,'price':int(price),'currency_id':'CLP','available_quantity':quantity,'buying_mode':'buy_it_now','listing_type_id':listing_type,'condition':'new','attributes':attrs}
         if picture:
             payload['pictures']=[{'source':picture}]
         try:
             status,body=api_test_request('/items/validate',access_token(),method='POST',payload=payload)
             summary='Validación correcta. No se creó ni publicó ningún producto.' if status==204 else 'Mercado Libre recibió el POST. No se creó ningún producto; revisa la respuesta.'
-            return render_dashboard(validation_result={'status':status,'body':body,'summary':summary,'ok':status<400})
+            return render_dashboard(required_attributes=required,test_values=request.form.to_dict(),validation_result={'status':status,'body':body,'summary':summary,'ok':status<400})
         except MeliError as error:
-            return render_dashboard(validation_result={'status':error.status or 'Error','body':str(error),'summary':'No se pudo completar la validación.','ok':False})
+            return render_dashboard(required_attributes=required,test_values=request.form.to_dict(),validation_result={'status':error.status or 'Error','body':str(error),'summary':'No se pudo completar la validación.','ok':False})
 
     @bp.post('/admin/mercadolibre/conectar')
     @private
