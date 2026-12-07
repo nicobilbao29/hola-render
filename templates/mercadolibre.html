@@ -39,6 +39,9 @@
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <label for="meli-test-title">Título (máx. 60 caracteres)</label>
 <input id="meli-test-title" name="title" maxlength="60" required placeholder="Producto de prueba">
+<label for="meli-test-family-name">Nombre de familia (máx. 60 caracteres)</label>
+<input id="meli-test-family-name" name="family_name" maxlength="60" required placeholder="Ej.: Chal de fiesta">
+<p class="field-hint">Usa un nombre genérico para agrupar productos de la misma familia. Por ejemplo, “Chal de fiesta” para distintos colores.</p>
 <label for="meli-test-category">ID de categoría</label>
 <input id="meli-test-category" name="category_id" required placeholder="Selecciona una sugerencia arriba">
 <label for="meli-test-price">Precio en CLP</label>

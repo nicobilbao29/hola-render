@@ -379,6 +379,7 @@ def install(app, db, private):
     @private
     def test_validate():
         title=request.form.get('title','').strip()
+        family_name=request.form.get('family_name','').strip()
         category_id=request.form.get('category_id','').strip()
         description=request.form.get('description','').strip()
         picture=request.form.get('picture_url','').strip()
@@ -389,8 +390,8 @@ def install(app, db, private):
         except (InvalidOperation,ValueError):
             flash('Revisa el precio y la cantidad antes de enviar la validación.','error')
             return redirect(url_for('meli.dashboard'))
-        if not title or len(title)>60 or not re.fullmatch(r'MLC[0-9]{1,12}',category_id) or not price.is_finite() or price<=0 or price>Decimal('999999999') or not 1<=quantity<=99999 or not re.fullmatch(r'[a-z0-9_]{1,40}',listing_type) or len(description)>5000:
-            flash('Revisa título (máx. 60), categoría MLC, precio, cantidad, tipo y descripción.','error')
+        if not title or len(title)>60 or not family_name or len(family_name)>60 or not re.fullmatch(r'MLC[0-9]{1,12}',category_id) or not price.is_finite() or price<=0 or price>Decimal('999999999') or not 1<=quantity<=99999 or not re.fullmatch(r'[a-z0-9_]{1,40}',listing_type) or len(description)>5000:
+            flash('Revisa título y nombre de familia (máx. 60), categoría MLC, precio, cantidad, tipo y descripción.','error')
             return redirect(url_for('meli.dashboard'))
         if picture:
             try:
@@ -403,7 +404,7 @@ def install(app, db, private):
         if not get('refresh'):
             flash('Primero conecta la cuenta de Mercado Libre desde este catálogo.','error')
             return redirect(url_for('meli.dashboard'))
-        payload={'site_id':'MLC','title':title,'category_id':category_id,'price':int(price),'currency_id':'CLP','available_quantity':quantity,'buying_mode':'buy_it_now','listing_type_id':listing_type,'condition':'new'}
+        payload={'site_id':'MLC','title':title,'family_name':family_name,'category_id':category_id,'price':int(price),'currency_id':'CLP','available_quantity':quantity,'buying_mode':'buy_it_now','listing_type_id':listing_type,'condition':'new'}
         if description:
             payload['description']=description
         if picture:
