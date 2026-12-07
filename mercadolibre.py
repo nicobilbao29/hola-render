@@ -344,6 +344,13 @@ def install(app, db, private):
                 threading.Thread(target=loop,daemon=True,name='mercadolibre-sync').start()
 
     bp=Blueprint('meli',__name__)
+    static_attribute_ids={
+        'BRAND','MODEL','ITEM_CONDITION','GENDER','PRODUCT_TYPE','TYPE','TEXTILE_PATTERN','PATTERN','DESIGN',
+        'COMPOSITION','MATERIAL','SHAPE','FORM','FRINGE','WITH_FRINGES','HOOD','WITH_HOOD','IS_3_IN_1','THREE_IN_ONE',
+        'WIDTH','PRODUCT_WIDTH','LENGTH','PRODUCT_LENGTH','GTIN','EAN','UPC','SELLER_SKU','SALE_FORMAT','SALE_UNIT',
+        'COLOR','MAIN_COLOR','SIZE','SIZE_GRID_ID','SIZE_GRID_ROW_ID','SELLER_PACKAGE_WIDTH','SELLER_PACKAGE_HEIGHT',
+        'SELLER_PACKAGE_LENGTH','SELLER_PACKAGE_WEIGHT','PACKAGE_TYPE','SELLER_PACKAGE_TYPE','PACKAGING_TYPE'
+    }
     def render_dashboard(test_query='', category_result=None, validation_result=None, required_attributes=None, test_values=None):
         with state_db() as c:
             pending=c.execute('SELECT COUNT(*) FROM pendientes').fetchone()[0]
@@ -388,8 +395,9 @@ def install(app, db, private):
         try:
             status,body=api_test_request(f'/categories/{category_id}/attributes',access_token(),method='GET')
             if status<400 and isinstance(body,list):
-                required=[a for a in body if isinstance(a,dict) and (a.get('tags',{}).get('required') or a.get('tags',{}).get('new_required'))]
-                return render_dashboard(required_attributes=required,test_values=request.form.to_dict(),validation_result={'status':status,'body':{'required_attributes':[{'id':a.get('id'),'name':a.get('name')} for a in required]},'summary':f'Mercado Libre indicó {len(required)} campos obligatorios para esta categoría. Completa los campos y vuelve a validar.','ok':True})
+                required=[a for a in body if isinstance(a,dict) and isinstance(a.get('tags'),dict) and (a['tags'].get('required') or a['tags'].get('new_required'))]
+                extra=[a for a in required if a.get('id') not in static_attribute_ids]
+                return render_dashboard(required_attributes=extra,test_values=request.form.to_dict(),validation_result={'status':status,'body':{'required_attributes':[{'id':a.get('id'),'name':a.get('name')} for a in required]},'summary':f'Mercado Libre indicó {len(required)} campos obligatorios para esta categoría. Completa los campos y vuelve a validar.','ok':True})
             return render_dashboard(test_values=request.form.to_dict(),validation_result={'status':status,'body':body,'summary':'No se pudieron cargar los atributos de esta categoría.','ok':False})
         except MeliError as error:
             return render_dashboard(test_values=request.form.to_dict(),validation_result={'status':error.status or 'Error','body':str(error),'summary':'No se pudieron cargar los atributos de esta categoría.','ok':False})
@@ -402,13 +410,14 @@ def install(app, db, private):
         domain_id=request.form.get('domain_id','').strip()
         picture=request.form.get('picture_url','').strip()
         listing_type=request.form.get('listing_type_id','gold_special').strip()
+        condition=request.form.get('condition','new').strip()
         try:
             price=Decimal(request.form.get('price','')).quantize(Decimal('1'),rounding=ROUND_HALF_UP)
             quantity=int(request.form.get('quantity','1'))
         except (InvalidOperation,ValueError):
             flash('Revisa el precio y la cantidad antes de enviar la validación.','error')
             return redirect(url_for('meli.dashboard'))
-        if not family_name or len(family_name)>120 or not re.fullmatch(r'MLC[0-9]{1,12}',category_id) or not re.fullmatch(r'MLC-[A-Z0-9_-]{1,100}',domain_id) or not price.is_finite() or price<=0 or price>Decimal('999999999') or not 1<=quantity<=99999 or not re.fullmatch(r'[a-z0-9_]{1,40}',listing_type):
+        if not family_name or len(family_name)>120 or not re.fullmatch(r'MLC[0-9]{1,12}',category_id) or not re.fullmatch(r'MLC-[A-Z0-9_-]{1,100}',domain_id) or not price.is_finite() or price<=0 or price>Decimal('999999999') or not 1<=quantity<=99999 or not re.fullmatch(r'[a-z0-9_]{1,40}',listing_type) or condition not in {'new','used'}:
             flash('Revisa nombre de familia, categoría, dominio, precio, cantidad y tipo. Elige la categoría desde las sugerencias para completar el dominio.','error')
             return redirect(url_for('meli.dashboard'))
         if picture:
@@ -428,24 +437,69 @@ def install(app, db, private):
                 return render_dashboard(test_values=request.form.to_dict(),validation_result={'status':attr_status,'body':attr_body,'summary':'No se pudieron consultar los campos obligatorios de la categoría.','ok':False})
         except MeliError as error:
             return render_dashboard(test_values=request.form.to_dict(),validation_result={'status':error.status or 'Error','body':str(error),'summary':'No se pudieron consultar los campos obligatorios de la categoría.','ok':False})
-        required=[a for a in attr_body if isinstance(a,dict) and (a.get('tags',{}).get('required') or a.get('tags',{}).get('new_required'))]
+        required=[a for a in attr_body if isinstance(a,dict) and isinstance(a.get('tags'),dict) and (a['tags'].get('required') or a['tags'].get('new_required'))]
         attrs=[]
+        by_id={a.get('id'):a for a in attr_body if isinstance(a,dict) and a.get('id')}
+        def add_attribute(ids,value):
+            if value in ('',None):
+                return
+            spec=next((by_id[aid] for aid in ids if aid in by_id),None)
+            if not spec or any(item['id']==spec['id'] for item in attrs):
+                return
+            item={'id':spec['id'],'value_name':str(value)}
+            for option in spec.get('values') or []:
+                if (str(option.get('name','')).casefold()==str(value).casefold() or str(option.get('id',''))==str(value)) and option.get('id') is not None:
+                    item={'id':spec['id'],'value_id':option['id'],'value_name':option.get('name',str(value))}
+                    break
+            attrs.append(item)
         for spec in required:
             aid=spec.get('id')
             raw=request.form.get('attribute_'+str(aid),'').strip()
             if not aid or not raw:
                 continue
-            value={'id':aid,'value_name':raw}
-            for option in spec.get('values',[]):
-                if str(option.get('name','')).casefold()==raw.casefold() and option.get('id') is not None:
-                    value={'id':aid,'value_id':option['id'],'value_name':option.get('name',raw)}
-                    break
-            attrs.append(value)
+            add_attribute([aid],raw)
+        manual_attributes=[
+            (['BRAND'],request.form.get('brand','').strip()),(['MODEL'],request.form.get('model','').strip()),
+            (['ITEM_CONDITION'],'Nuevo' if condition=='new' else 'Usado'),(['GENDER'],request.form.get('gender','').strip()),
+            (['PRODUCT_TYPE','TYPE'],request.form.get('product_type','').strip()),(['TEXTILE_PATTERN','PATTERN','DESIGN'],request.form.get('design','').strip()),
+            (['COMPOSITION'],request.form.get('composition','').strip()),(['MATERIAL'],request.form.get('material','').strip()),
+            (['SHAPE','FORM'],request.form.get('shape','').strip()),(['FRINGE','WITH_FRINGES'],'Sí' if request.form.get('fringes')=='on' else 'No' if request.form.get('fringes')=='off' else ''),
+            (['HOOD','WITH_HOOD'],'Sí' if request.form.get('hood')=='on' else 'No' if request.form.get('hood')=='off' else ''),
+            (['IS_3_IN_1','THREE_IN_ONE'],'Sí' if request.form.get('three_in_one')=='on' else 'No' if request.form.get('three_in_one')=='off' else ''),
+            (['WIDTH','PRODUCT_WIDTH'],request.form.get('product_width','').strip()),(['LENGTH','PRODUCT_LENGTH'],request.form.get('product_length','').strip()),
+            (['GTIN','EAN','UPC'],request.form.get('gtin','').strip()),(['SELLER_SKU'],request.form.get('sku','').strip()),
+            (['SALE_FORMAT','SALE_UNIT'],request.form.get('sale_format','').strip()),(['COLOR','MAIN_COLOR'],request.form.get('color','').strip()),
+            (['SIZE'],request.form.get('size','').strip()),(['SIZE_GRID_ID'],request.form.get('size_grid_id','').strip()),
+            (['SIZE_GRID_ROW_ID'],request.form.get('size_grid_row_id','').strip()),
+            (['SELLER_PACKAGE_WIDTH'],request.form.get('package_width','').strip()),(['SELLER_PACKAGE_HEIGHT'],request.form.get('package_height','').strip()),
+            (['SELLER_PACKAGE_LENGTH'],request.form.get('package_depth','').strip()),(['PACKAGE_TYPE','SELLER_PACKAGE_TYPE','PACKAGING_TYPE'],request.form.get('special_packaging','').strip())
+        ]
+        for ids,value in manual_attributes:
+            add_attribute(ids,value)
+        weight_kg=request.form.get('package_weight_kg','').strip()
+        if weight_kg:
+            try:
+                weight_grams=round(float(weight_kg)*1000)
+                if weight_grams>0:
+                    add_attribute(['SELLER_PACKAGE_WEIGHT'],weight_grams)
+            except ValueError:
+                return render_dashboard(test_values=request.form.to_dict(),required_attributes=required,validation_result={'status':'Dato inválido','body':{'field':'package_weight_kg'},'summary':'Ingresa el peso del paquete en kilogramos.','ok':False})
         present={a['id'] for a in attrs}
         missing=[a for a in required if a.get('id') not in present]
         if missing:
             return render_dashboard(required_attributes=required,test_values=request.form.to_dict(),validation_result={'status':'Faltan campos','body':{'missing_attributes':[{'id':a.get('id'),'name':a.get('name')} for a in missing]},'summary':'Completa los campos obligatorios que aparecen debajo y vuelve a validar.','ok':False})
-        payload={'family_name':family_name,'domain_id':domain_id,'category_id':category_id,'price':int(price),'currency_id':'CLP','available_quantity':quantity,'buying_mode':'buy_it_now','listing_type_id':listing_type,'condition':'new','attributes':attrs}
+        payload={'family_name':family_name,'domain_id':domain_id,'category_id':category_id,'price':int(price),'currency_id':'CLP','available_quantity':quantity,'buying_mode':'buy_it_now','listing_type_id':listing_type,'condition':condition,'attributes':attrs,'shipping':{'mode':'me2','local_pick_up':request.form.get('local_pick_up')=='on','free_shipping':request.form.get('free_shipping')=='on'}}
+        package_height=request.form.get('package_height','').strip()
+        package_width=request.form.get('package_width','').strip()
+        package_depth=request.form.get('package_depth','').strip()
+        if package_height and package_width and package_depth and weight_kg:
+            payload['shipping']['dimensions']=f'{package_height}x{package_width}x{package_depth},{weight_grams}'
+        warranty_type=request.form.get('warranty_type','').strip()
+        warranty_time=request.form.get('warranty_time','').strip()
+        if warranty_type:
+            payload['sale_terms']=[{'id':'WARRANTY_TYPE','value_name':warranty_type}]
+            if warranty_time:
+                payload['sale_terms'].append({'id':'WARRANTY_TIME','value_name':warranty_time})
         if picture:
             payload['pictures']=[{'source':picture}]
         try:

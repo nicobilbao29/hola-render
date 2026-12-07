@@ -52,12 +52,47 @@
 <input id="meli-test-listing" name="listing_type_id" value="{{ test_values.get('listing_type_id','gold_special') }}" maxlength="40" required>
 <label for="meli-test-picture">URL HTTPS pública de una foto (opcional)</label>
 <input id="meli-test-picture" name="picture_url" type="url" value="{{ test_values.get('picture_url','') }}" placeholder="https://...">
+<h4>Datos del producto que me mostraste</h4>
+<p class="field-hint">Una prueba corresponde a una combinación de talla y color. En tu cuenta, talla y color se envían como atributos, no como el arreglo antiguo de variaciones.</p>
+<label for="meli-test-condition">Estado del producto</label><select id="meli-test-condition" name="condition"><option value="new" {% if test_values.get('condition','new')=='new' %}selected{% endif %}>Nuevo</option><option value="used" {% if test_values.get('condition')=='used' %}selected{% endif %}>Usado</option></select>
+<label for="meli-test-brand">Marca</label><input id="meli-test-brand" name="brand" value="{{ test_values.get('brand','') }}" placeholder="Genérica">
+<label for="meli-test-model">Modelo</label><input id="meli-test-model" name="model" value="{{ test_values.get('model','') }}" placeholder="Modelo del producto">
+<label for="meli-test-gender">Género</label><input id="meli-test-gender" name="gender" value="{{ test_values.get('gender','') }}" placeholder="Mujer, hombre o unisex">
+<label for="meli-test-product-type">Tipo de producto</label><input id="meli-test-product-type" name="product_type" value="{{ test_values.get('product_type','') }}" placeholder="Ej.: chal">
+<label for="meli-test-design">Diseño o estampado</label><input id="meli-test-design" name="design" value="{{ test_values.get('design','') }}">
+<label for="meli-test-composition">Composición</label><input id="meli-test-composition" name="composition" value="{{ test_values.get('composition','') }}">
+<label for="meli-test-material">Material</label><input id="meli-test-material" name="material" value="{{ test_values.get('material','') }}">
+<label for="meli-test-shape">Forma</label><input id="meli-test-shape" name="shape" value="{{ test_values.get('shape','') }}">
+<label for="meli-test-fringes">¿Tiene flecos?</label><select id="meli-test-fringes" name="fringes"><option value="">No informar</option><option value="on" {% if test_values.get('fringes')=='on' %}selected{% endif %}>Sí</option><option value="off" {% if test_values.get('fringes')=='off' %}selected{% endif %}>No</option></select>
+<label for="meli-test-hood">¿Tiene capucha?</label><select id="meli-test-hood" name="hood"><option value="">No informar</option><option value="on" {% if test_values.get('hood')=='on' %}selected{% endif %}>Sí</option><option value="off" {% if test_values.get('hood')=='off' %}selected{% endif %}>No</option></select>
+<label for="meli-test-three-in-one">¿Es 3 en 1?</label><select id="meli-test-three-in-one" name="three_in_one"><option value="">No informar</option><option value="on" {% if test_values.get('three_in_one')=='on' %}selected{% endif %}>Sí</option><option value="off" {% if test_values.get('three_in_one')=='off' %}selected{% endif %}>No</option></select>
+<label for="meli-test-product-width">Ancho del producto (cm)</label><input id="meli-test-product-width" name="product_width" type="number" min="0" step="0.1" value="{{ test_values.get('product_width','') }}">
+<label for="meli-test-product-length">Largo del producto (cm)</label><input id="meli-test-product-length" name="product_length" type="number" min="0" step="0.1" value="{{ test_values.get('product_length','') }}">
+<label for="meli-test-color">Color de esta prueba</label><input id="meli-test-color" name="color" value="{{ test_values.get('color','') }}" placeholder="Ej.: dorado">
+<label for="meli-test-size">Talla de esta prueba</label><input id="meli-test-size" name="size" value="{{ test_values.get('size','') }}" placeholder="Ej.: XXL o estándar">
+<label for="meli-test-size-grid">ID de tabla de tallas (si corresponde)</label><input id="meli-test-size-grid" name="size_grid_id" value="{{ test_values.get('size_grid_id','') }}">
+<label for="meli-test-size-grid-row">ID de fila de talla (si corresponde)</label><input id="meli-test-size-grid-row" name="size_grid_row_id" value="{{ test_values.get('size_grid_row_id','') }}">
+<label for="meli-test-gtin">GTIN / EAN / UPC (opcional)</label><input id="meli-test-gtin" name="gtin" value="{{ test_values.get('gtin','') }}">
+<label for="meli-test-sku">SKU vendedor (opcional)</label><input id="meli-test-sku" name="sku" value="{{ test_values.get('sku','') }}">
+<label for="meli-test-sale-format">Formato de venta</label><input id="meli-test-sale-format" name="sale_format" value="{{ test_values.get('sale_format','Unidad') }}">
+<label for="meli-test-special-packaging">Empaque especial</label><select id="meli-test-special-packaging" name="special_packaging"><option value="">No informar</option><option value="Sin empaque especial" {% if test_values.get('special_packaging')=='Sin empaque especial' %}selected{% endif %}>Sin empaque especial</option><option value="Con empaque especial" {% if test_values.get('special_packaging')=='Con empaque especial' %}selected{% endif %}>Con empaque especial</option></select>
+<h4>Medidas del paquete y envío</h4>
+<label for="meli-test-package-width">Ancho del paquete (cm)</label><input id="meli-test-package-width" name="package_width" type="number" min="0" step="0.1" value="{{ test_values.get('package_width','') }}">
+<label for="meli-test-package-height">Alto del paquete (cm)</label><input id="meli-test-package-height" name="package_height" type="number" min="0" step="0.1" value="{{ test_values.get('package_height','') }}">
+<label for="meli-test-package-depth">Largo/profundidad del paquete (cm)</label><input id="meli-test-package-depth" name="package_depth" type="number" min="0" step="0.1" value="{{ test_values.get('package_depth','') }}">
+<label for="meli-test-package-weight">Peso del paquete (kg)</label><input id="meli-test-package-weight" name="package_weight_kg" type="number" min="0" step="0.001" value="{{ test_values.get('package_weight_kg','') }}">
+<label><input type="checkbox" name="free_shipping" {% if test_values.get('free_shipping')=='on' %}checked{% endif %}> Envío gratis</label>
+<label><input type="checkbox" name="local_pick_up" {% if test_values.get('local_pick_up')=='on' %}checked{% endif %}> Retiro en persona</label>
+<label for="meli-test-warranty-type">Tipo de garantía (opcional)</label><input id="meli-test-warranty-type" name="warranty_type" value="{{ test_values.get('warranty_type','') }}">
+<label for="meli-test-warranty-time">Duración de garantía (opcional)</label><input id="meli-test-warranty-time" name="warranty_time" value="{{ test_values.get('warranty_time','') }}" placeholder="Ej.: 6 meses">
+<label for="meli-test-description">Descripción automática / borrador</label><textarea id="meli-test-description" name="description" maxlength="5000">{{ test_values.get('description','') }}</textarea>
+<p class="field-hint">La descripción se administra en un endpoint posterior a la creación del ítem; esta prueba no la envía porque no publica.</p>
 <button class="button outline" type="submit" formmethod="post" formaction="{{ url_for('meli.test_attributes') }}" formnovalidate>Cargar campos obligatorios de la categoría</button>
 {% if required_attributes %}<h4>Campos obligatorios informados por Mercado Libre</h4>
 {% for attribute in required_attributes %}
 <label for="meli-attr-{{ attribute.id }}">{{ attribute.name }} ({{ attribute.id }})</label>
 <input id="meli-attr-{{ attribute.id }}" name="attribute_{{ attribute.id }}" value="{{ test_values.get('attribute_' ~ attribute.id,'') }}" list="meli-attr-options-{{ loop.index }}" required placeholder="Escribe o selecciona el valor">
-{% if attribute.values %}<datalist id="meli-attr-options-{{ loop.index }}">{% for option in attribute.values[:100] %}<option value="{{ option.name }}">{% endfor %}</datalist>{% endif %}
+{% set options=attribute.get('values') or [] %}{% if options %}<datalist id="meli-attr-options-{{ loop.index }}">{% for option in options[:100] %}<option value="{{ option.name }}">{% endfor %}</datalist>{% endif %}
 {% endfor %}{% endif %}
 <button class="button marketplace">Enviar POST de validación</button>
 </form>
