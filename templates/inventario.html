@@ -1,9 +1,28 @@
-{% extends 'admin_base.html' %}{% block admin_title %}Inventario Mercado Libre{% endblock %}{% block admin_content %}
+{% extends 'admin_base.html' %}
+{% block admin_title %}Inventario Mercado Libre{% endblock %}
+{% block admin_content %}
 <p>Stock disponible publicado en Mercado Libre. No reemplaza el conteo físico ni el kardex de tu inventario web.</p>
 {% if not connected %}<div class="message">Conecta Mercado Libre desde su panel.</div>{% endif %}
-<div class="admin-tools"><form method="get"><label>Buscar por nombre o MLC <input name="q" value="{{ q }}" maxlength="120"></label> <button class="button dark small">Buscar</button> <a href="{{ url_for('inventario.dashboard') }}">Limpiar / actualizar</a></form></div>
-<div class="panel table-scroll"><table><thead><tr><th>Producto</th><th>Publicación</th><th>Stock ML</th><th>Última sincronización (UTC)</th><th>Modificar stock real</th></tr></thead><tbody>
-{% for p in products %}<tr><td>{{ p.nombre }}<small>CAT-{{ '%04d'|format(p.producto_id) }}</small></td><td>{{ p.item_id }}<small>{{ p.estado }}</small></td><td>{{ p.stock }}</td><td>{{ p.actualizado }}</td><td><form method="post" action="{{ url_for('inventario.change',item_id=p.item_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="esperado" value="{{ p.stock }}"><label>Nueva cantidad <input type="number" name="cantidad" min="0" max="999999" value="{{ p.stock }}" required style="width:85px"></label><label><input type="checkbox" name="confirmar" value="si" required> Verifiqué stock físico</label><button class="button dark small">Guardar en ML</button></form></td></tr>{% else %}<tr><td colspan="5">No hay publicaciones vinculadas para esta búsqueda.</td></tr>{% endfor %}
-</tbody></table></div><div class="admin-tools">{% if page>1 %}<a href="{{ url_for('inventario.dashboard',q=q,page=page-1) }}">Anterior</a>{% endif %}<span>Página {{ page }}</span>{% if more %}<a href="{{ url_for('inventario.dashboard',q=q,page=page+1) }}">Siguiente</a>{% endif %}</div>
+<div class="inventory-tools">
+  <form method="get" class="inventory-search">
+    <label for="inventory-q">Buscar por nombre, SKU o MLC</label>
+    <div><input id="inventory-q" name="q" value="{{ q }}" maxlength="120" placeholder="Ej. CAT-0683"><button class="button dark small">Buscar</button><a href="{{ url_for('inventario.dashboard') }}">Limpiar</a></div>
+  </form>
+  {% if connected %}<a class="button inventory-excel" href="{{ url_for('inventario.export_excel') }}">↓ Descargar inventario completo en Excel</a>{% endif %}
+</div>
+<p class="admin-hint">Excel incluye todas las publicaciones vinculadas, no solo esta página. Usa el stock de la última sincronización.</p>
+<div class="panel table-scroll inventory-panel">
+<table class="inventory-table"><thead><tr><th>Producto / foto</th><th>Publicación</th><th>Stock ML</th><th>Última sincronización (UTC)</th><th>Modificar stock real</th></tr></thead><tbody>
+{% for p in products %}
+<tr>
+  <td><div class="inventory-product">{% if p.foto %}<a href="{{ p.foto }}" target="_blank" rel="noopener noreferrer"><img src="{{ p.foto }}" width="64" height="76" loading="lazy" alt="Foto de {{ p.nombre }}"></a>{% else %}<span class="inventory-no-photo">Sin foto</span>{% endif %}<div><strong>{{ p.nombre }}</strong><small>CAT-{{ '%04d'|format(p.producto_id) }}</small></div></div></td>
+  <td><span>{{ p.item_id }}</span><small><span class="status inventory-status {{ 'inventory-active' if p.estado=='active' else '' }}">{{ {'active':'Activa','paused':'Pausada','closed':'Cerrada'}.get(p.estado,p.estado) }}</span></small></td>
+  <td><strong class="inventory-quantity {{ 'inventory-empty' if p.stock==0 else '' }}">{{ p.stock }}</strong></td>
+  <td><time datetime="{{ p.actualizado }}">{{ p.actualizado[:10] }}<small>{{ p.actualizado[11:19] }}</small></time></td>
+  <td><form class="inventory-edit" method="post" action="{{ url_for('inventario.change',item_id=p.item_id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="esperado" value="{{ p.stock }}"><label>Nueva cantidad <input type="number" name="cantidad" min="0" max="999999" value="{{ p.stock }}" required></label><label class="inventory-confirm"><input type="checkbox" name="confirmar" value="si" required> Verifiqué stock físico</label><button class="button dark small">Guardar en ML</button></form></td>
+</tr>
+{% else %}<tr><td colspan="5">No hay publicaciones vinculadas para esta búsqueda.</td></tr>{% endfor %}
+</tbody></table></div>
+<div class="inventory-tools">{% if page>1 %}<a href="{{ url_for('inventario.dashboard',q=q,page=page-1) }}">← Anterior</a>{% endif %}<span>Página {{ page }}</span>{% if more %}<a href="{{ url_for('inventario.dashboard',q=q,page=page+1) }}">Siguiente →</a>{% endif %}</div>
 <p class="admin-hint">Las ventas y cambios de publicaciones encolan una consulta del stock real. Actualiza la pantalla para ver el resultado. No se descuentan las ventas dos veces. Si una venta coincide con una edición manual, verifica nuevamente.</p>
 {% endblock %}

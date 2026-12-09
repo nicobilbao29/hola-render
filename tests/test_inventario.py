@@ -1,3 +1,6 @@
+import io
+import zipfile
+from xml.etree import ElementTree as ET
 import sqlite3
 import unittest
 from unittest.mock import patch
@@ -39,3 +42,21 @@ class InventoryTest(unittest.TestCase):
         self.assertEqual(self.client.get(url,headers=headers).json['productos'][0]['stock'],2)
         with sqlite3.connect(self.data/'practica.db') as c:
             self.assertEqual(c.execute('SELECT stock FROM catalogo_productos').fetchone()[0],2)
+
+    def test_inventory_photos_and_excel(self):
+        self.setup_meli()
+        with patch('mercadolibre.api_request',side_effect=self.fake_api):
+            self.ml['import_item']('MLC123456789')
+        self.assertEqual(self.client.get('/admin/inventario/excel').status_code,302)
+        self.login()
+        html=self.client.get('/admin/inventario?q=MLC123456789').get_data(as_text=True)
+        self.assertIn(original.PHOTO,html)
+        self.assertIn('Descargar inventario completo en Excel',html)
+        response=self.client.get('/admin/inventario/excel')
+        self.assertEqual(response.status_code,200)
+        self.assertIn('.xlsx',response.headers['Content-Disposition'])
+        with zipfile.ZipFile(io.BytesIO(response.data)) as z:
+            sheet=ET.fromstring(z.read('xl/worksheets/sheet1.xml'))
+        ns={'s':'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
+        self.assertEqual(sheet.find('.//s:c[@r="D5"]/s:v',ns).text,'4')
+        self.assertEqual(sheet.find('.//s:c[@r="H5"]/s:is/s:t',ns).text,original.PHOTO)

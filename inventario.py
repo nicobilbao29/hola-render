@@ -2,11 +2,14 @@
 No es un kardex ni presupone que el stock publicado sea el stock físico.
 """
 import os
+import io
+import zipfile
+from xml.etree.ElementTree import Element, SubElement, tostring
 import secrets
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, Response, flash, redirect, render_template, request, url_for
 import mercadolibre as meli
 from respaldos import StorageLock
 
@@ -17,18 +20,22 @@ def install(app, db, private):
     data = Path(app.config['DATA_DIR'])
     app.config.setdefault('INVENTARIO_API_KEY', os.getenv('INVENTARIO_API_KEY', ''))
 
-    def rows(item_id=None, q='', page=1):
+    def rows(item_id=None, q='', page=1, all_rows=False):
         seller = ml['get']('seller')
-        sql = '''SELECT m.item_id,p.id producto_id,p.nombre,p.stock,m.estado,m.actualizado
+        sql = '''SELECT m.item_id,p.id producto_id,p.nombre,p.stock,p.precio,m.estado,m.actualizado,
+                 (SELECT f.url FROM catalogo_ml_fotos f WHERE f.producto_id=p.id ORDER BY f.orden,f.id LIMIT 1) foto
                  FROM catalogo_ml_items m JOIN catalogo_productos p ON p.id=m.producto_id
                  WHERE m.seller_id=?'''
         args = [seller]
         if item_id:
             sql += ' AND m.item_id=?'; args.append(item_id)
         if q:
-            sql += ' AND (p.nombre LIKE ? OR m.item_id LIKE ?)'; args.extend(['%'+q+'%']*2)
+            sql += " AND (p.nombre LIKE ? OR m.item_id LIKE ? OR printf('CAT-%04d',p.id) LIKE ?)"; args.extend(['%'+q+'%']*3)
         with db() as c:
-            return [dict(r) for r in c.execute(sql+' ORDER BY p.nombre,m.item_id LIMIT 101 OFFSET ?', (*args,(page-1)*100))]
+            sql += ' ORDER BY p.nombre,m.item_id'
+            if not all_rows:
+                sql += ' LIMIT 101 OFFSET ?'; args.append((page-1)*100)
+            return [dict(r) for r in c.execute(sql,args)]
 
     def update(item_id, expected, quantity):
         if not meli.ITEM.fullmatch(item_id) or type(expected) is not int or type(quantity) is not int or not all(0<=n<=999999 for n in (expected,quantity)):
@@ -79,6 +86,17 @@ def install(app, db, private):
         products=rows(q=q,page=page)
         return render_template('inventario.html',products=products[:100],q=q,page=page,more=len(products)>100,connected=bool(ml['get']('seller')))
 
+    @bp.get('/admin/inventario/excel')
+    @private
+    def export_excel():
+        from excel_reportes import MIME
+        if not ml['get']('seller'):
+            flash('Conecta Mercado Libre antes de descargar el inventario.','error')
+            return redirect(url_for('inventario.dashboard'))
+        content=build_inventory_excel(rows(all_rows=True))
+        fecha=datetime.now(timezone.utc).strftime('%Y-%m-%d')
+        return Response(content,mimetype=MIME,headers={'Content-Disposition':f'attachment; filename="inventario_ml_{fecha}.xlsx"','Cache-Control':'no-store'})
+
     @bp.post('/admin/inventario/<item_id>/stock')
     @private
     def change(item_id):
@@ -108,3 +126,38 @@ def install(app, db, private):
         return {'productos':result[:100],'pagina':page,'hay_mas':len(result)>100,'fuente':'espejo_local_de_mercado_libre'}
 
     app.register_blueprint(bp)
+
+
+def build_inventory_excel(products):
+    """Exporta el espejo completo, con IDs como texto y cantidades numéricas."""
+    from excel_reportes import NS, REL, STYLES, cell
+    root=Element('worksheet',xmlns=NS)
+    view=SubElement(SubElement(root,'sheetViews'),'sheetView',workbookViewId='0')
+    SubElement(view,'pane',ySplit='4',topLeftCell='A5',activePane='bottomLeft',state='frozen')
+    SubElement(root,'sheetFormatPr',defaultRowHeight='20')
+    cols=SubElement(root,'cols')
+    for i,width in enumerate((18,23,65,15,17,17,32,65),1):
+        SubElement(cols,'col',min=str(i),max=str(i),width=str(width),customWidth='1')
+    data=SubElement(root,'sheetData')
+    cell(SubElement(data,'row',r='1',ht='30',customHeight='1'),'A1','Inventario Mercado Libre',1)
+    cell(SubElement(data,'row',r='2',ht='32',customHeight='1'),'A2','Stock publicado según la última sincronización local. No es conteo físico. Precios del catálogo en CLP.',5)
+    row=SubElement(data,'row',r='4',ht='28',customHeight='1')
+    for i,label in enumerate(('SKU','ID publicación','Producto','Stock ML','Precio catálogo CLP','Estado ML','Última sincronización UTC','URL foto'),0):
+        cell(row,chr(65+i)+'4',label,2)
+    for i,p in enumerate(products,5):
+        row=SubElement(data,'row',r=str(i),ht='32',customHeight='1')
+        values=(f"CAT-{p['producto_id']:04d}",p['item_id'],p['nombre'],p['stock'],p['precio'],p['estado'],p['actualizado'],p.get('foto') or '')
+        for j,value in enumerate(values):
+            cell(row,chr(65+j)+str(i),value,5 if j in (2,7) else 0)
+    SubElement(root,'autoFilter',ref=f'A4:H{max(4,len(products)+4)}')
+    merge=SubElement(root,'mergeCells',count='2')
+    for ref in ('A1:H1','A2:H2'): SubElement(merge,'mergeCell',ref=ref)
+    buffer=io.BytesIO()
+    with zipfile.ZipFile(buffer,'w',zipfile.ZIP_DEFLATED) as z:
+        z.writestr('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
+        z.writestr('_rels/.rels',f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+        z.writestr('xl/workbook.xml',f'<workbook xmlns="{NS}" xmlns:r="{REL}"><sheets><sheet name="Inventario" sheetId="1" r:id="rId1"/></sheets></workbook>')
+        z.writestr('xl/_rels/workbook.xml.rels',f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="{REL}/styles" Target="styles.xml"/></Relationships>')
+        z.writestr('xl/styles.xml',STYLES)
+        z.writestr('xl/worksheets/sheet1.xml',tostring(root,encoding='utf-8',xml_declaration=True))
+    return buffer.getvalue()
