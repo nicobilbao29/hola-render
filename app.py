@@ -98,6 +98,9 @@ def create_app(test_config=None):
 
     @app.before_request
     def csrf_check():
+        if request.endpoint == 'inventario.api_stock':
+            request.max_content_length = 4096
+            return  # Autenticación independiente por API key; no usa sesión.
         if request.endpoint == 'meli.notifications':
             request.max_content_length = 16 * 1024
             return  # JSON público: valida cuenta/recurso y solo agenda consultas autenticadas.
@@ -108,7 +111,7 @@ def create_app(test_config=None):
             actual = request.form.get('csrf_token', '')
             if not expected or not secrets.compare_digest(actual, expected):
                 abort(400, 'La sesión venció. Recarga la página y vuelve a intentarlo.')
-        if (request.method == 'POST' and request.endpoint not in {'meli.disconnect', 'meli.test_consult', 'meli.test_attributes', 'meli.test_validate'}) or request.endpoint == 'backup':
+        if (request.method == 'POST' and request.endpoint not in ('meli.disconnect','reportes.sync','inventario.change')) or request.endpoint == 'backup':
             try:
                 g.storage_lock = StorageLock(data / '.catalogo.lock').acquire()
             except TimeoutError:
@@ -126,7 +129,7 @@ def create_app(test_config=None):
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['X-Frame-Options'] = 'DENY'
         response.headers['Referrer-Policy'] = 'strict-origin-when-cross-origin'
-        if request.path.startswith('/admin') or request.path == '/mercadolibre/callback':
+        if request.path.startswith('/admin') or request.path == '/mercadolibre/callback' or request.path.startswith('/api/inventario'):
             response.headers['Cache-Control'] = 'no-store'
         return response
 
@@ -159,8 +162,10 @@ def create_app(test_config=None):
             return fn(*args, **kwargs)
         return wrapped
 
-    def categories():
+    def categories(public=False):
         with db() as conn:
+            if public:
+                return conn.execute('SELECT c.* FROM catalogo_categorias c WHERE EXISTS (SELECT 1 FROM catalogo_productos p WHERE p.categoria_id=c.id AND p.activo=1) ORDER BY c.nombre').fetchall()
             return conn.execute('SELECT * FROM catalogo_categorias ORDER BY nombre').fetchall()
 
     def find_product(product_id, public=False):
@@ -196,7 +201,7 @@ def create_app(test_config=None):
         slides = [{'src': url_for('photo', name=c['archivo']), 'titulo': c['titulo']} for c in covers]
         if not slides:
             slides = [{'src': url_for('static', filename='img/'+name+'.webp'), 'titulo': title} for name, title in [('chal','Detalles para una ocasión especial'),('blazer','Encaje que acompaña tu estilo'),('poncho','Un toque de color para destacar')]]
-        return render_template('catalog.html', slides=slides, products=products, categories=categories(), query=q, category=category, sort=sort)
+        return render_template('catalog.html', slides=slides, products=products, categories=categories(public=True), query=q, category=category, sort=sort)
 
     @app.get('/catalogo/producto/<int:product_id>')
     def product(product_id):
@@ -255,6 +260,7 @@ def create_app(test_config=None):
                     with db() as conn:
                         if category_id:
                             conn.execute('UPDATE catalogo_categorias SET nombre=? WHERE id=?', (name, category_id))
+                            conn.execute("UPDATE catalogo_ml_clasificacion SET manual=1,origen='manual' WHERE auto_categoria_id=?",(category_id,))
                         else:
                             conn.execute('INSERT INTO catalogo_categorias(nombre) VALUES (?)', (name,))
                     flash('Categoría guardada.', 'success')
@@ -408,7 +414,10 @@ def create_app(test_config=None):
                     category_id = conn.execute('SELECT id FROM catalogo_categorias WHERE nombre=? COLLATE NOCASE', (new_category,)).fetchone()['id']
                 fields = (name, description, price, stock, category_id, ml, values['activo'], values['destacado'])
                 if product_id:
+                    category_changed=item['categoria_id']!=category_id
                     conn.execute('''UPDATE catalogo_productos SET nombre=?,descripcion=?,precio=?,stock=?,categoria_id=?,enlace_ml=?,activo=?,destacado=? WHERE id=?''', (*fields, product_id))
+                    if linked and category_changed:
+                        app.extensions['clasificacion']['mark_manual'](conn,product_id)
                 else:
                     cursor = conn.execute('''INSERT INTO catalogo_productos(nombre,descripcion,precio,stock,categoria_id,enlace_ml,activo,destacado) VALUES (?,?,?,?,?,?,?,?)''', fields)
                     product_id = cursor.lastrowid
@@ -544,6 +553,12 @@ def create_app(test_config=None):
 
     from mercadolibre import install
     install(app, db, private)
+    from reportes import install as install_reportes
+    install_reportes(app, db, private, wa_link, limiter)
+    from categorias_ml import install as install_categorias
+    install_categorias(app, db, private)
+    from inventario import install as install_inventory
+    install_inventory(app, db, private)
     return app
 
 

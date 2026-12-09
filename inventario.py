@@ -1,0 +1,110 @@
+"""Panel de stock de publicaciones y API privada para el inventario web existente.
+No es un kardex ni presupone que el stock publicado sea el stock físico.
+"""
+import os
+import secrets
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from flask import Blueprint, flash, redirect, render_template, request, url_for
+import mercadolibre as meli
+from respaldos import StorageLock
+
+
+def install(app, db, private):
+    bp = Blueprint('inventario', __name__)
+    ml = app.extensions['mercadolibre']
+    data = Path(app.config['DATA_DIR'])
+    app.config.setdefault('INVENTARIO_API_KEY', os.getenv('INVENTARIO_API_KEY', ''))
+
+    def rows(item_id=None, q='', page=1):
+        seller = ml['get']('seller')
+        sql = '''SELECT m.item_id,p.id producto_id,p.nombre,p.stock,m.estado,m.actualizado
+                 FROM catalogo_ml_items m JOIN catalogo_productos p ON p.id=m.producto_id
+                 WHERE m.seller_id=?'''
+        args = [seller]
+        if item_id:
+            sql += ' AND m.item_id=?'; args.append(item_id)
+        if q:
+            sql += ' AND (p.nombre LIKE ? OR m.item_id LIKE ?)'; args.extend(['%'+q+'%']*2)
+        with db() as c:
+            return [dict(r) for r in c.execute(sql+' ORDER BY p.nombre,m.item_id LIMIT 101 OFFSET ?', (*args,(page-1)*100))]
+
+    def update(item_id, expected, quantity):
+        if not meli.ITEM.fullmatch(item_id) or type(expected) is not int or type(quantity) is not int or not all(0<=n<=999999 for n in (expected,quantity)):
+            return {'error':'ID y cantidades enteras de 0 a 999999 requeridos.'},400
+        # Comparte el bloqueo con el worker y el cambio de cuenta. Nunca renueva desde otro servidor.
+        try:
+            with StorageLock(data/'.mercadolibre_operation.lock').acquire(timeout=2):
+                if not rows(item_id): return {'error':'Publicación no vinculada a la cuenta actual.'},404
+                seller=ml['get']('seller')
+                token=ml['access_token']()
+                path='/items/'+item_id
+                def fetch():
+                    item=meli.api_request(path,token)
+                    if item.get('id')!=item_id or str(item.get('seller_id'))!=seller or item.get('site_id')!='MLC':
+                        raise meli.MeliError('La publicación no corresponde a la cuenta conectada.',403)
+                    return item
+                current=fetch()
+                if current.get('variations') or (current.get('shipping') or {}).get('logistic_type')=='fulfillment':
+                    return {'error':'Variaciones o Full requieren un flujo de stock específico.'},409
+                if current.get('available_quantity')!=expected:
+                    ml['enqueue']([item_id])
+                    return {'error':'El stock cambió en Mercado Libre. Actualiza la pantalla y revisa el conteo.', 'stock':current.get('available_quantity')},409
+                # Agenda antes del PUT: incluso un timeout puede ocultar una escritura aceptada.
+                ml['enqueue']([item_id])
+                if quantity!=expected:
+                    # Es una cantidad absoluta físicamente verificada; no reintentar a ciegas.
+                    meli.api_request(path,token,json_data={'available_quantity':quantity},method='PUT')
+                # El worker refrescará el espejo incluso si falla esta verificación.
+                actual=fetch()
+                stock=actual.get('available_quantity')
+                if type(stock) is not int or not 0<=stock<=999999:
+                    return {'error':'No se pudo verificar la cantidad; revisa Mercado Libre antes de reintentar.'},502
+                now=datetime.now(timezone.utc).isoformat(timespec='seconds')
+                with StorageLock(data/'.catalogo.lock').acquire():
+                    with db() as c:
+                        c.execute('UPDATE catalogo_productos SET stock=?,activo=? WHERE id IN (SELECT producto_id FROM catalogo_ml_items WHERE item_id=? AND seller_id=?)',(stock,int(actual.get('status')=='active'),item_id,seller))
+                        c.execute('UPDATE catalogo_ml_items SET estado=?,actualizado=? WHERE item_id=? AND seller_id=?',(str(actual.get('status',''))[:40],now,item_id,seller))
+                return {'item_id':item_id,'stock':stock,'solicitado':quantity,'verificado':stock==quantity,'actualizado':now},200 if stock==quantity else 409
+        except meli.MeliError as e:
+            return {'error':str(e)+' Verifica el stock real antes de reintentar.'}, e.status if e.status in (400,401,403,404,409,429) else 502
+        except (TimeoutError,sqlite3.Error,OSError):
+            return {'error':'Operación temporalmente no disponible. Consulta Mercado Libre antes de repetir.'},503
+
+    @bp.get('/admin/inventario')
+    @private
+    def dashboard():
+        q=request.args.get('q','')[:120]; page=max(1,min(request.args.get('page',1,type=int),10000))
+        products=rows(q=q,page=page)
+        return render_template('inventario.html',products=products[:100],q=q,page=page,more=len(products)>100,connected=bool(ml['get']('seller')))
+
+    @bp.post('/admin/inventario/<item_id>/stock')
+    @private
+    def change(item_id):
+        if request.form.get('confirmar')!='si':
+            flash('Confirma que verificaste las unidades físicas.','error')
+        else:
+            result,status=update(item_id,request.form.get('esperado',type=int),request.form.get('cantidad',type=int))
+            flash(('Stock verificado: '+str(result['stock'])) if status==200 else result.get('error','El stock cambió durante la operación. Revisa la cantidad.'),'success' if status==200 else 'error')
+        return redirect(url_for('inventario.dashboard',q=item_id))
+
+    @bp.route('/api/inventario/stock',methods=['GET','POST'])
+    def api_stock():
+        key=app.config['INVENTARIO_API_KEY']
+        if not key or len(key)<32: return {'error':'API de inventario no habilitada.'},503
+        auth=request.headers.get('Authorization','')
+        if not secrets.compare_digest(auth.encode(),('Bearer '+key).encode()): return {'error':'No autorizado.'},401
+        if not ml['get']('seller'): return {'error':'Mercado Libre no conectado.'},503
+        if request.method=='POST':
+            body=request.get_json(silent=True)
+            if not isinstance(body,dict) or not isinstance(body.get('item_id'),str): return {'error':'JSON no válido.'},400
+            return update(body['item_id'],body.get('stock_esperado'),body.get('stock_nuevo'))
+        item_id=request.args.get('item_id')
+        if item_id and not meli.ITEM.fullmatch(item_id): return {'error':'ID no válido.'},400
+        page=max(1,min(request.args.get('page',1,type=int),10000))
+        result=rows(item_id,q=request.args.get('q','')[:120],page=page)
+        if item_id and not result: return {'error':'Publicación no vinculada.'},404
+        return {'productos':result[:100],'pagina':page,'hay_mas':len(result)>100,'fuente':'espejo_local_de_mercado_libre'}
+
+    app.register_blueprint(bp)
