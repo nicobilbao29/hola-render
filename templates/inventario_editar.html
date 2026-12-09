@@ -1,0 +1,23 @@
+{% extends 'admin_base.html' %}
+{% block admin_title %}Editar publicación ML{% endblock %}
+{% block admin_content %}
+<a href="{{ url_for('inventario.dashboard',q=item.id) }}">← Volver a Inventario ML</a>
+<div class="panel"><h2>{{ item.title }}</h2><p>{{ item.id }} · {{ item.status }} · Stock disponible: {{ item.available_quantity }}</p><p class="admin-hint">Estos cambios son reales en Mercado Libre. El catálogo se actualiza después mediante la sincronización. En Productos de Usuario, algunos datos pueden compartirse con otras publicaciones asociadas. Revisa antes de guardar.</p></div>
+{% macro hidden(field) %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="field" value="{{ field }}"><input type="hidden" name="version" value="{{ versions[field] }}">{% endmacro %}
+{% macro save(label) %}<div class="checks"><label><input type="checkbox" name="confirmar" value="si" required> Confirmo que deseo modificar Mercado Libre.</label></div><button class="button dark">{{ label }}</button>{% endmacro %}
+<div class="panel form-panel" id="estado"><h2>Estado de publicación</h2>
+<p>Estado actual: {{ {'active':'Activa','paused':'Pausada','closed':'Cerrada'}.get(item.status,item.status) }}.</p>
+{% if allowed.status and (item.status=='active' or item.available_quantity|default(0,true)>0) %}
+<form method="post">{{ hidden('status') }}<input type="hidden" name="status" value="{{ 'paused' if item.status=='active' else 'active' }}">
+{% if item.status=='paused' %}<p>Comprueba que tienes unidades físicas disponibles antes de confirmar.</p>{% endif %}
+{{ save('Pausar publicación' if item.status=='active' else 'Activar publicación') }}</form>
+{% elif item.status=='paused' %}<p>Sin stock disponible. Actualiza las unidades antes de activar.</p>{% else %}<p>Este estado no admite activación directa desde el módulo.</p>{% endif %}</div>
+<div class="panel form-panel"><h2>Precio de Mercado Libre (CLP)</h2>
+{% if allowed.price %}<form method="post">{{ hidden('price') }}<label>Precio actual / nuevo precio<input type="number" name="price" value="{{ item.price }}" min="1" max="999999999" step="1" required></label><p class="field-hint">Las ofertas o la automatización de precios pueden impedir el cambio. No modifica el costo de adquisición.</p>{{ save('Guardar precio') }}</form>{% else %}<p>No disponible en este módulo para esta publicación.</p>{% endif %}</div>
+<div class="panel form-panel"><h2>Título</h2>{% if allowed.title %}<form method="post">{{ hidden('title') }}<label>Título<input name="title" maxlength="120" value="{{ item.title }}" required></label>{{ save('Guardar título') }}</form>{% else %}<p>Solo lectura. Este módulo no cambia títulos con ventas, de catálogo o asociados a Productos de Usuario.</p>{% endif %}</div>
+<div class="panel form-panel"><h2>Descripción</h2>{% if allowed.description %}<form method="post">{{ hidden('description') }}<label>Descripción en texto plano<textarea name="description" rows="12" maxlength="50000" required>{{ desc }}</textarea></label>{{ save('Guardar descripción') }}</form>{% else %}<p>No editable en este módulo.</p><p style="white-space:pre-wrap">{{ desc }}</p>{% endif %}</div>
+<div class="panel form-panel"><h2>Fotografías</h2><p class="field-hint">Cambia los números para ordenar (1 es la portada, 0 retira la foto). Puedes subir una nueva foto por operación; se agrega al final. Conserva las posiciones actuales si no deseas retirar fotos.</p>
+{% if allowed.pictures %}<form method="post" enctype="multipart/form-data">{{ hidden('pictures') }}{% endif %}
+<div class="admin-gallery">{% for p in pictures %}<article>{% if p.url %}<img src="{{ p.url }}" alt="Foto {{ loop.index }}" loading="lazy">{% else %}<p>Vista previa no disponible</p>{% endif %}{% if allowed.pictures %}<label>Posición<input type="number" name="pos_{{ loop.index0 }}" value="{{ loop.index }}" min="0" max="50" required></label>{% endif %}</article>{% else %}<p>Sin fotos disponibles.</p>{% endfor %}</div>
+{% if allowed.pictures %}<label>Agregar una foto (JPG o PNG, hasta 5 MB)<input type="file" name="foto" accept="image/jpeg,image/png"></label>{{ save('Guardar fotografías') }}</form>{% else %}<p>Edición de fotos no disponible para esta publicación.</p>{% endif %}</div>
+{% endblock %}

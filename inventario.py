@@ -20,7 +20,7 @@ def install(app, db, private):
     data = Path(app.config['DATA_DIR'])
     app.config.setdefault('INVENTARIO_API_KEY', os.getenv('INVENTARIO_API_KEY', ''))
 
-    def rows(item_id=None, q='', page=1, all_rows=False):
+    def rows(item_id=None, q='', page=1, all_rows=False, status=''):
         seller = ml['get']('seller')
         sql = '''SELECT m.item_id,p.id producto_id,p.nombre,p.stock,p.precio,m.estado,m.actualizado,
                  (SELECT f.url FROM catalogo_ml_fotos f WHERE f.producto_id=p.id ORDER BY f.orden,f.id LIMIT 1) foto
@@ -29,6 +29,8 @@ def install(app, db, private):
         args = [seller]
         if item_id:
             sql += ' AND m.item_id=?'; args.append(item_id)
+        if status in ('active','paused','closed'):
+            sql += ' AND m.estado=?'; args.append(status)
         if q:
             sql += " AND (p.nombre LIKE ? OR m.item_id LIKE ? OR printf('CAT-%04d',p.id) LIKE ?)"; args.extend(['%'+q+'%']*3)
         with db() as c:
@@ -83,8 +85,14 @@ def install(app, db, private):
     @private
     def dashboard():
         q=request.args.get('q','')[:120]; page=max(1,min(request.args.get('page',1,type=int),10000))
-        products=rows(q=q,page=page)
-        return render_template('inventario.html',products=products[:100],q=q,page=page,more=len(products)>100,connected=bool(ml['get']('seller')))
+        status=request.args.get('status','')
+        if status not in ('active','paused','closed'): status=''
+        products=rows(q=q,page=page,status=status)
+        from editor_ml import fingerprint
+        seller=ml['get']('seller')
+        for product in products:
+            product['status_version']=fingerprint(seller,product['item_id'],'status',product['estado'])
+        return render_template('inventario.html',products=products[:100],q=q,page=page,status=status,more=len(products)>100,connected=bool(seller))
 
     @bp.get('/admin/inventario/excel')
     @private
@@ -125,6 +133,8 @@ def install(app, db, private):
         if item_id and not result: return {'error':'Publicación no vinculada.'},404
         return {'productos':result[:100],'pagina':page,'hay_mas':len(result)>100,'fuente':'espejo_local_de_mercado_libre'}
 
+    from editor_ml import install_editor
+    install_editor(bp, app, ml, data, rows, private)
     app.register_blueprint(bp)
 
 

@@ -151,13 +151,24 @@ class MeliTest(unittest.TestCase):
             self.assertEqual(self.ml['access_token'](),'renewed')
             self.assertEqual(api.call_count,1)
         self.assertEqual(self.ml['get']('refresh'),'rotated')
-        with patch('mercadolibre.api_request',side_effect=[{'results':['MLC123456789'],'scroll_id':'cursor'},{'results':[]}]) as api:
+        with patch('mercadolibre.api_request',side_effect=[{'results':['MLC123456789'],'scroll_id':'cursor'},{'results':[]},{'results':['MLC123456789']}]) as api:
             self.ml['scan']()
             self.assertIn('scroll_id=cursor',api.call_args_list[1].args[0])
+            self.assertIn('status=paused',api.call_args_list[2].args[0])
+        with self.ml['state_db']() as c:
+            self.assertEqual(c.execute('SELECT COUNT(*) FROM pendientes').fetchone()[0],1)
         with patch('mercadolibre.api_request',side_effect=self.fake_api):
             self.ml['tick']()
         with self.ml['state_db']() as c:
             self.assertEqual(c.execute('SELECT COUNT(*) FROM pendientes').fetchone()[0],0)
+
+    def test_scan_includes_additional_paused_items(self):
+        self.setup_meli()
+        with patch('mercadolibre.api_request',side_effect=[{'results':['MLC123456789']},{'results':['MLC123456789','MLC987654321']}]) as api:
+            self.ml['scan']()
+            self.assertIn('status=paused',api.call_args_list[1].args[0])
+        with self.ml['state_db']() as c:
+            self.assertEqual({r[0] for r in c.execute('SELECT item_id FROM pendientes')},{'MLC123456789','MLC987654321'})
 
     def test_backups_links_and_no_tokens_plus_cover_copy(self):
         self.setup_meli()

@@ -111,7 +111,7 @@ def create_app(test_config=None):
             actual = request.form.get('csrf_token', '')
             if not expected or not secrets.compare_digest(actual, expected):
                 abort(400, 'La sesión venció. Recarga la página y vuelve a intentarlo.')
-        if (request.method == 'POST' and request.endpoint not in ('meli.disconnect','reportes.sync','inventario.change')) or request.endpoint == 'backup':
+        if (request.method == 'POST' and request.endpoint not in ('meli.disconnect','reportes.sync','inventario.change','inventario.save_publication')) or request.endpoint == 'backup':
             try:
                 g.storage_lock = StorageLock(data / '.catalogo.lock').acquire()
             except TimeoutError:

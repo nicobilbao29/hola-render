@@ -1,16 +1,6 @@
 # Conectar tu catálogo con Mercado Libre
 
-## Probar consultas y validación de productos
-
-En el panel de administración, abre **Mercado Libre** y conecta la cuenta del catálogo como siempre. Debajo aparecerá una sección de prueba que reutiliza esa conexión para buscar categorías, consultar los atributos obligatorios de la categoría elegida y enviar un ejemplo a `POST /items/validate`. Esa llamada valida el contenido y no crea ni publica productos. Para cuentas activadas en User Products, el formulario envía `family_name` y atributos de categoría; Mercado Libre genera el título, por eso no se incluye `title`.
-
-El formulario también incluye los datos que compartiste para marca, modelo, género, material, diseño, forma, talla/color, tabla de tallas, medidas del producto y del paquete, envío, garantía, SKU/GTIN y borrador de descripción. Cada prueba valida una sola combinación de talla/color. La descripción queda como borrador y no se envía a `/items/validate`, porque Mercado Libre la recibe en un recurso separado después de crear el ítem.
-
-Esta prueba usa la autorización y el callback existentes del catálogo. No cambies `ML_REDIRECT_URI` ni la URL registrada para el catálogo en Mercado Libre Developers.
-
-La validación por POST requiere que la aplicación tenga permiso de lectura y escritura en **Publicación y sincronización**. Si el POST devuelve HTTP 403, revisa ese permiso en la aplicación y vuelve a autorizar desde el panel del catálogo. No hace falta desconectar la cuenta ni cambiar el callback.
-
-La sección nueva del panel consulta la API real de Mercado Libre usando el token que ya guarda el catálogo. Para probarla, publica esta versión y usa el panel de administración; no hace falta registrar otra aplicación ni cambiar la URL de retorno.
+Ya registraste la aplicación. Ahora falta publicar esta versión y configurar sus credenciales. La conexión real solo se puede comprobar después de autorizar tu cuenta; las pruebas incluidas usan respuestas simuladas de la API.
 
 ## 1. Respalda y actualiza tu carpeta actual
 
@@ -77,7 +67,7 @@ Verifica los datos que ya ingresaste:
 | Tópico | items |
 | Otros permisos | Sin acceso |
 
-La sincronización del catálogo importa datos desde Mercado Libre y no modifica tus publicaciones. La sección de prueba sí envía `POST /items/validate`: valida el borrador con Mercado Libre, pero no crea, modifica ni publica un producto.
+El código importa datos desde Mercado Libre. No crea, modifica ni elimina tus publicaciones allí. Las únicas solicitudes POST a su API son las de autorización y renovación de acceso.
 
 Después de desplegar, abre:
 

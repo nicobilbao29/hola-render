@@ -223,30 +223,36 @@ def install(app, db, private):
 
     def scan():
         seller=get('seller')
-        scroll=''
-        # Solo lista IDs; los detalles se consultan después, fuera de la respuesta web.
-        for page in range(101):
-            query={'search_type':'scan','limit':100}
-            if scroll:
-                query['scroll_id']=scroll
-            result=api_request('/users/'+seller+'/items/search?'+urlencode(query),access_token())
-            ids=result.get('results') or []
-            if not isinstance(ids,list) or any(not isinstance(i,str) or not ITEM.fullmatch(i) for i in ids):
-                raise MeliError('La lista de publicaciones contiene identificadores no compatibles.')
-            if not ids:
-                put('scan_requested','0')
-                put('scan_last',datetime.now(timezone.utc).isoformat(timespec='seconds'))
-                return
-            enqueue(ids)
-            scroll=result.get('scroll_id')
-            if not scroll:
-                # Algunas cuentas devuelven todos los resultados sin cursor.
-                if len(ids)>=100:
-                    raise MeliError('Mercado Libre no devolvió el cursor para continuar. Vuelve a sincronizar.')
-                put('scan_requested','0')
-                put('scan_last',datetime.now(timezone.utc).isoformat(timespec='seconds'))
-                return
-        raise MeliError('La importación admite hasta 10.000 publicaciones.')
+        seen=set()
+        # Conserva la búsqueda general y garantiza una pasada explícita de pausadas.
+        for status in (None, 'paused'):
+            scroll=''
+            for page in range(101):
+                query={'search_type':'scan','limit':100}
+                if status:
+                    query['status']=status
+                if scroll:
+                    query['scroll_id']=scroll
+                result=api_request('/users/'+seller+'/items/search?'+urlencode(query),access_token())
+                ids=result.get('results') or []
+                if not isinstance(ids,list) or any(not isinstance(i,str) or not ITEM.fullmatch(i) for i in ids):
+                    raise MeliError('La lista de publicaciones contiene identificadores no compatibles.')
+                if not ids:
+                    break
+                fresh=list(dict.fromkeys(i for i in ids if i not in seen))
+                if len(seen)+len(fresh)>10000:
+                    raise MeliError('La importación admite hasta 10.000 publicaciones distintas.')
+                enqueue(fresh)
+                seen.update(fresh)
+                scroll=result.get('scroll_id')
+                if not scroll:
+                    if len(ids)>=100:
+                        raise MeliError('Mercado Libre no devolvió el cursor para continuar. Vuelve a sincronizar.')
+                    break
+            else:
+                raise MeliError('La búsqueda superó el límite de páginas.')
+        put('scan_requested','0')
+        put('scan_last',datetime.now(timezone.utc).isoformat(timespec='seconds'))
 
     def process_tick():
         if not configured() or not get('refresh'):
