@@ -1,0 +1,9 @@
+{% extends 'base.html' %}{% block title %}Estado del pago · {{ config.nombre }}{% endblock %}{% block content %}
+<section class="empty-state wrap"><span>✳</span>
+{% if order.estado == 'aprobado' %}<h1>Pago aprobado</h1><p>Mercado Pago confirmó el pago de {{ order.producto_nombre }}. Guarda este código para consultar tu compra: <strong>{{ order.id[:10]|upper }}</strong>.</p><p>El despacho se coordina por separado por WhatsApp.</p>
+{% elif order.estado == 'rechazado' %}<h1>Pago no completado</h1><p>Mercado Pago informó que el pago de {{ order.producto_nombre }} no fue aprobado. Puedes intentarlo nuevamente.</p>
+{% elif order.estado == 'reembolsado' %}<h1>Pago reembolsado</h1><p>Mercado Pago informó un reembolso para esta compra. Revisa los detalles en tu cuenta.</p>
+{% else %}<h1>Estamos confirmando tu pago</h1><p>El pago de {{ order.producto_nombre }} aparece como pendiente. El estado se actualiza cuando recibimos confirmación de Mercado Pago.</p>{% endif %}
+<p>Total del producto: <strong>{{ order.monto|clp }} CLP</strong> · Envío no incluido.</p>
+<a class="button dark" href="{{ url_for('catalog') }}">Volver al catálogo →</a>
+</section>{% endblock %}

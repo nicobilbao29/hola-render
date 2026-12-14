@@ -13,6 +13,6 @@
 {% if error %}<p class="message error">{{ error }}</p>{% endif %}
 {% if failures %}<ul>{% for f in failures %}<li>{{ f.item_id }}: {{ f.error }}</li>{% endfor %}</ul>{% endif %}
 <a class="button outline small" href="{{ url_for('meli.dashboard') }}">Actualizar estado ↻</a>
-<p class="field-hint">Los avisos se procesan en segundo plano con reintentos. Si falta un cambio, usa Importar y actualizar productos. Render gratuito se duerme y puede perder datos al reiniciar o desplegar.</p></section>
+<p class="field-hint">La importación busca también publicaciones pausadas. Los avisos se procesan en segundo plano con reintentos. Si falta un cambio, usa Importar y actualizar productos. Render gratuito se duerme y puede perder datos al reiniciar o desplegar.</p></section>
 <section class="panel"><h2>Qué se actualiza</h2><p>Nombre, descripción, precio en CLP, disponibilidad, enlace, fotos y estado de la publicación. Las publicaciones pausadas o cerradas se ocultan del catálogo.</p><p>Los productos nuevos se agregan a la categoría Mercado Libre. Puedes cambiar su categoría y destacado desde Productos; esos dos campos se conservan al sincronizar. Los productos manuales se mantienen separados.</p><p>Los productos que ya habías copiado manualmente no se enlazan automáticamente: pueden coexistir con los importados. Oculta la copia manual después de revisar el resultado.</p><p>Las fotos remotas dependen de Mercado Libre. Para elegir una para la portada, abre Fotos de portada: allí se guarda una copia local independiente.</p></section>
 {% endblock %}

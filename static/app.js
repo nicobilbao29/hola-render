@@ -88,3 +88,27 @@ document.querySelectorAll('[data-cover-picker] input').forEach(input => {
     input.closest('form').querySelector('select[name="foto_producto"]').value = input.value;
   });
 });
+
+// Al elegir otro producto, muestra su costo vigente o deja el campo vacío.
+document.addEventListener('change', function(event) {
+  if (!event.target.matches('[data-cost-picker]')) return;
+  var input = event.target.form.querySelector('input[name="costo"]');
+  var option = event.target.selectedOptions[0];
+  if (input) input.value = option ? (option.dataset.cost || '') : '';
+});
+
+// Selecciona únicamente los envíos disponibles en la página actual.
+document.querySelectorAll('[data-label-form]').forEach(form => {
+  const all = form.querySelector('[data-label-all]');
+  const labels = Array.from(form.querySelectorAll('input[name="shipment_ids"]:not(:disabled)'));
+  if (!all) return;
+  const sync = () => {
+    const count = labels.filter(input => input.checked).length;
+    all.checked = labels.length > 0 && count === labels.length;
+    all.indeterminate = count > 0 && count < labels.length;
+    all.disabled = labels.length === 0;
+  };
+  all.addEventListener('change', () => { labels.forEach(input => { input.checked = all.checked; }); sync(); });
+  labels.forEach(input => input.addEventListener('change', sync));
+  sync();
+});

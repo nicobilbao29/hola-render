@@ -36,37 +36,77 @@ def photo_url(value):
     """Solo imágenes del CDN conocido. Nunca se usa una URL arbitraria del aviso."""
     try:
         p = urlsplit(value)
-        if p.scheme in ('http','https') and p.hostname == 'http2.mlstatic.com' and p.port in (None,80,443) and not p.username and not p.password and p.path.startswith('/D_') and not p.fragment:
-            return 'https://http2.mlstatic.com' + p.path + ('?' + p.query if p.query else '')
+        allowed = (p.hostname == 'http2.mlstatic.com' and p.path.startswith('/D_')) or (p.hostname in ('mlc-s1-p.mlstatic.com','mlc-s2-p.mlstatic.com') and re.fullmatch(r'/[0-9]+-ML[AC][0-9]+_[0-9]+-[A-Z]\.(?:jpg|jpeg|png|webp)',p.path,re.I))
+        if p.scheme in ('http','https') and allowed and p.port in (None,80,443) and not p.username and not p.password and not p.fragment:
+            return 'https://'+p.hostname + p.path + ('?' + p.query if p.query else '')
     except (TypeError, ValueError):
         pass
     return None
 
 
-def api_request(path, token=None, form=None):
+def api_request(path, token=None, form=None, extra_headers=None, json_data=None, method=None, allow_list=False):
     if not path.startswith('/') or path.startswith('//'):
         raise MeliError('Recurso de Mercado Libre no válido.')
     headers = {'Accept':'application/json','User-Agent':'YAProductosCatalogo/2.0'}
     if token:
         headers['Authorization'] = 'Bearer ' + token
+    if extra_headers:
+        headers.update(extra_headers)
     body = urlencode(form).encode() if form is not None else None
     if body is not None:
         headers['Content-Type'] = 'application/x-www-form-urlencoded'
+    if json_data is not None:
+        if form is not None: raise MeliError('Formato de solicitud no compatible.')
+        body = json.dumps(json_data).encode()
+        headers['Content-Type'] = 'application/json'
     try:
-        with build_opener(SinRedirecciones()).open(Request(API+path,data=body,headers=headers),timeout=12) as response:
+        with build_opener(SinRedirecciones()).open(Request(API+path,data=body,headers=headers,method=method),timeout=12) as response:
             content = response.read(4*1024*1024+1)
+            if allow_list and response.status == 204:
+                return []
             if len(content) > 4*1024*1024:
                 raise MeliError('La respuesta de Mercado Libre es demasiado grande.')
             value = json.loads(content)
-            if not isinstance(value,dict):
+            if not isinstance(value,dict) and not (allow_list and isinstance(value,list)):
                 raise MeliError('Respuesta de Mercado Libre no compatible.')
             return value
     except HTTPError as error:
         # No guardar cuerpos, códigos OAuth ni tokens en mensajes o registros.
-        messages={400:'Mercado Libre rechazó la solicitud. Revisa la configuración o vuelve a conectar la cuenta.',401:'La autorización venció o fue revocada. Vuelve a conectar tu cuenta.',403:'Mercado Libre rechazó el acceso. Revisa los permisos de Usuarios y Publicación y sincronización.',404:'La publicación ya no está disponible en Mercado Libre.',429:'Mercado Libre limitó las consultas. Se volverá a intentar más tarde.'}
+        messages={400:'Mercado Libre rechazó la solicitud. Revisa la configuración o vuelve a conectar la cuenta.',401:'La autorización venció o fue revocada. Vuelve a conectar tu cuenta.',403:'Mercado Libre rechazó el acceso. Revisa los permisos de la aplicación; activa Venta y envíos para órdenes y Facturación de una venta para movimientos Flex; vuelve a autorizar la misma cuenta.',404:'La publicación ya no está disponible en Mercado Libre.',429:'Mercado Libre limitó las consultas. Se volverá a intentar más tarde.'}
         raise MeliError(messages.get(error.code,'Mercado Libre no respondió correctamente. Se volverá a intentar.'), error.code) from None
     except (URLError, OSError, TimeoutError, json.JSONDecodeError) as error:
         raise MeliError('No se pudo consultar Mercado Libre. Reintenta en unos minutos.') from None
+
+
+def download_shipment_labels(shipment_ids, token):
+    """Descarga un PDF de hasta 50 etiquetas; nunca almacena la dirección del comprador."""
+    if not isinstance(shipment_ids, (list, tuple)) or not 1 <= len(shipment_ids) <= 50:
+        raise MeliError('Selecciona entre 1 y 50 etiquetas para imprimir.')
+    if any(not re.fullmatch(r'[0-9]{1,25}', str(value)) for value in shipment_ids):
+        raise MeliError('Hay un identificador de envío no válido.')
+    query = urlencode({'shipment_ids': ','.join(map(str, shipment_ids)), 'response_type': 'pdf'})
+    headers = {'Authorization': 'Bearer ' + token, 'Accept': 'application/pdf',
+               'User-Agent': 'YAProductosCatalogo/2.0'}
+    try:
+        with build_opener(SinRedirecciones()).open(
+                Request(API + '/shipment_labels?' + query, headers=headers), timeout=25) as response:
+            content = response.read(32 * 1024 * 1024 + 1)
+            if len(content) > 32 * 1024 * 1024:
+                raise MeliError('El PDF de etiquetas supera el tamaño admitido.')
+            if not content.startswith(b'%PDF-'):
+                raise MeliError('Mercado Libre no entregó un PDF de etiquetas válido.')
+            return content
+    except HTTPError as error:
+        messages = {
+            400: 'Mercado Libre no permite imprimir alguna etiqueta: revisa el estado o la logística del envío.',
+            401: 'La autorización de Mercado Libre venció. Vuelve a conectar tu cuenta.',
+            403: 'Mercado Libre rechazó el acceso a las etiquetas. Revisa el permiso Venta y envíos y vuelve a conectar la cuenta.',
+            404: 'Mercado Libre no encontró uno de los envíos seleccionados.',
+            429: 'Mercado Libre limitó la descarga. Espera un momento y vuelve a intentarlo.',
+        }
+        raise MeliError(messages.get(error.code, 'Mercado Libre no pudo generar el PDF. Revisa los envíos e inténtalo nuevamente.'), error.code) from None
+    except (URLError, OSError, TimeoutError) as error:
+        raise MeliError('No se pudo descargar el PDF desde Mercado Libre. Inténtalo nuevamente.') from None
 
 
 def install(app, db, private):
@@ -179,6 +219,8 @@ def install(app, db, private):
             permalink='https://'+link.netloc+link.path+('?' + link.query if link.query else '')
         except ValueError:
             raise MeliError('La publicación no incluye un enlace de compra válido.') from None
+        classifier=app.extensions.get('clasificacion')
+        proposal=classifier['prepare'](item,token) if classifier else None
         photos=[]
         for picture in item.get('pictures',[]):
             url=photo_url(picture.get('secure_url') or picture.get('url'))
@@ -205,40 +247,52 @@ def install(app, db, private):
                     category_id=c.execute("SELECT id FROM catalogo_categorias WHERE nombre='Mercado Libre' COLLATE NOCASE").fetchone()[0]
                     product_id=c.execute('INSERT INTO catalogo_productos(nombre,descripcion,precio,stock,enlace_ml,activo,categoria_id) VALUES (?,?,?,?,?,?,?)',(*fields,category_id)).lastrowid
                 c.execute('INSERT OR REPLACE INTO catalogo_ml_items VALUES (?,?,?,?,?)',(item_id,product_id,get('seller'),str(item.get('status',''))[:40],now))
+                if classifier and proposal:
+                    classifier['apply'](c,product_id,item_id,get('seller'),proposal)
                 c.execute('DELETE FROM catalogo_ml_fotos WHERE producto_id=?',(product_id,))
                 c.executemany('INSERT INTO catalogo_ml_fotos(producto_id,url,orden) VALUES (?,?,?)',[(product_id,url,i) for i,url in enumerate(photos)])
+                if app.extensions.get('publicaciones'):app.extensions['publicaciones']['record_item'](c,item,photos)
         put('last',now)
 
     def scan():
         seller=get('seller')
-        scroll=''
-        # Solo lista IDs; los detalles se consultan después, fuera de la respuesta web.
-        for page in range(101):
-            query={'search_type':'scan','limit':100}
-            if scroll:
-                query['scroll_id']=scroll
-            result=api_request('/users/'+seller+'/items/search?'+urlencode(query),access_token())
-            ids=result.get('results') or []
-            if not isinstance(ids,list) or any(not isinstance(i,str) or not ITEM.fullmatch(i) for i in ids):
-                raise MeliError('La lista de publicaciones contiene identificadores no compatibles.')
-            if not ids:
-                put('scan_requested','0')
-                put('scan_last',datetime.now(timezone.utc).isoformat(timespec='seconds'))
-                return
-            enqueue(ids)
-            scroll=result.get('scroll_id')
-            if not scroll:
-                # Algunas cuentas devuelven todos los resultados sin cursor.
-                if len(ids)>=100:
-                    raise MeliError('Mercado Libre no devolvió el cursor para continuar. Vuelve a sincronizar.')
-                put('scan_requested','0')
-                put('scan_last',datetime.now(timezone.utc).isoformat(timespec='seconds'))
-                return
-        raise MeliError('La importación admite hasta 10.000 publicaciones.')
+        seen=set()
+        # Conserva la búsqueda general y garantiza una pasada explícita de pausadas.
+        for status in (None, 'paused'):
+            scroll=''
+            for page in range(101):
+                query={'search_type':'scan','limit':100}
+                if status:
+                    query['status']=status
+                if scroll:
+                    query['scroll_id']=scroll
+                result=api_request('/users/'+seller+'/items/search?'+urlencode(query),access_token())
+                ids=result.get('results') or []
+                if not isinstance(ids,list) or any(not isinstance(i,str) or not ITEM.fullmatch(i) for i in ids):
+                    raise MeliError('La lista de publicaciones contiene identificadores no compatibles.')
+                if not ids:
+                    break
+                fresh=list(dict.fromkeys(i for i in ids if i not in seen))
+                if len(seen)+len(fresh)>10000:
+                    raise MeliError('La importación admite hasta 10.000 publicaciones distintas.')
+                enqueue(fresh)
+                seen.update(fresh)
+                scroll=result.get('scroll_id')
+                if not scroll:
+                    if len(ids)>=100:
+                        raise MeliError('Mercado Libre no devolvió el cursor para continuar. Vuelve a sincronizar.')
+                    break
+            else:
+                raise MeliError('La búsqueda superó el límite de páginas.')
+        put('scan_requested','0')
+        put('scan_last',datetime.now(timezone.utc).isoformat(timespec='seconds'))
 
     def process_tick():
         if not configured() or not get('refresh'):
             return False
+        reports=app.extensions.get('reportes')
+        if reports and reports['tick']():
+            return True
         if get('scan_requested')=='1' and float(get('scan_retry','0'))<=time.time():
             try:
                 scan()
@@ -380,6 +434,8 @@ def install(app, db, private):
                         c.execute('ATTACH DATABASE ? AS ml_private',(str(internal),))
                         c.execute('UPDATE catalogo_productos SET activo=0 WHERE id IN (SELECT producto_id FROM catalogo_ml_items)')
                         c.execute('DELETE FROM ml_private.pendientes')
+                        if app.extensions.get('reportes'):
+                            c.execute('DELETE FROM ml_private.reportes_pendientes')
                         c.execute('DELETE FROM ml_private.estado')
                         c.execute("INSERT INTO ml_private.estado VALUES ('generation',?)",(generation,))
             session.pop('ml_oauth',None)
@@ -416,6 +472,8 @@ def install(app, db, private):
         # autenticada a la API. Nunca se descarga body.resource como URL libre.
         if str(body.get('application_id'))!=str(app.config['ML_CLIENT_ID']):
             return {'error':'aplicacion no autorizada'},403
+        if body.get('topic') in ('orders','orders_v2','shipments') and app.extensions.get('reportes'):
+            return app.extensions['reportes']['notification'](body)
         if body.get('topic')!='items':
             return {'estado':'ignorado'}
         resource=body.get('resource','')
