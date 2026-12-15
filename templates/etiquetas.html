@@ -5,19 +5,18 @@
 <div class="pedidos-panel">
   <a class="text-link" href="{{ url_for('reportes.dashboard',desde=desde,hasta=hasta) }}">← Dashboard</a>
   <header class="pedidos-heading">
-    <div><p class="eyebrow">MERCADO LIBRE</p><h2>Preparar pedidos</h2>
-    <p>Productos, etiquetas y estado de cada envío.</p></div>
+    <div><p class="eyebrow">MERCADO LIBRE</p><h2>Preparar pedidos</h2><p>Productos y etiquetas por envío.</p></div>
     <a class="button dark" href="{{ url_for('reportes.labels_excel',desde=desde,hasta=hasta) }}">Descargar Excel ↓</a>
   </header>
   <form class="report-filter" method="get">
     <label>Desde<input type="date" name="desde" value="{{ desde }}" required></label>
     <label>Hasta<input type="date" name="hasta" value="{{ hasta }}" max="{{ today }}" required></label>
+    <input type="hidden" name="vista" value="{{ vista }}">
     <button class="button outline">Filtrar</button>
   </form>
-  <nav class="pedidos-stats">
+  <nav class="pedidos-stats" aria-label="Filtrar por estado">
     {% for key,title in [('todas','Todos'),('pendientes','Pendientes'),('confirmar','PDF generado'),('impresas','Impresas'),('finalizadas','Finalizados')] %}
-    <a class="pedido-stat stat-{{ key }} {{ 'selected' if vista==key else '' }}"
-       href="{{ url_for('reportes.labels_page',desde=desde,hasta=hasta,vista=key) }}">
+    <a class="pedido-stat stat-{{ key }} {{ 'selected' if vista==key else '' }}" href="{{ url_for('reportes.labels_page',desde=desde,hasta=hasta,vista=key) }}">
       <small>{{ title }}</small><strong>{{ counts[key] }}</strong>
     </a>
     {% endfor %}
@@ -36,71 +35,70 @@
     <a class="text-link" href="{{ url_for('reportes.labels_page',desde=desde,hasta=hasta,vista=vista,pagina=page) }}">Recargar ↻</a>
   </div>
   {% if pending %}<p class="report-warning">{{ pending }} consultas en cola. Recarga para ver los cambios.</p>{% endif %}
-  {% if missing %}<p class="report-warning">{{ missing }} ventas sin envío vinculado. Actualiza los estados para buscarlos.</p>{% endif %}
+  {% if missing %}<p class="report-warning">{{ missing }} ventas sin envío vinculado.</p>{% endif %}
   <form id="labels-bulk" method="post" action="{{ url_for('reportes.labels_print') }}" target="_blank" rel="noopener" data-label-form>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="desde" value="{{ desde }}"><input type="hidden" name="hasta" value="{{ hasta }}">
-    <div class="pedidos-bulk">
-      <label><input type="checkbox" data-label-all> Seleccionar etiquetas disponibles</label>
+    <div class="pedidos-tools">
+      <label><input type="checkbox" data-label-all> Seleccionar disponibles</label>
       <button class="button outline small">Imprimir seleccionadas</button>
     </div>
   </form>
-  <div class="pedidos-grid">
-    {% for s in shipments %}
-    <article class="pedido-card card-{{ s.grupo }}">
-      <div class="pedido-top">
-        <span class="pedido-badge">
+  <div class="pedidos-list">
+    <table class="pedidos-table">
+      <thead><tr><th>Producto comprado</th><th>Venta / envío</th><th>Fecha</th><th>Etiqueta</th><th>Acción</th></tr></thead>
+      <tbody>
+      {% for s in shipments %}
+      <tr>
+        <td data-label="Producto">
+          {% for l in s.lineas %}
+          <div class="pedido-item">
+            {% if l.foto_url or l.foto_local %}<img loading="lazy" src="{{ l.foto_url or url_for('photo',name=l.foto_local) }}" alt="{{ l.nombre }}">
+            {% else %}<span class="pedido-placeholder">Sin foto</span>{% endif %}
+            <div><b>{{ l.nombre }}</b><small>Cantidad: {{ l.cantidad }}</small>
+              {% if l.detalle or l.variante %}<small>{{ l.detalle or l.variante }}</small>{% endif %}
+              {% if l.sku %}<small>SKU {{ l.sku }}</small>{% endif %}
+              {% if l.foto_referencia %}<small>Foto de referencia</small>{% endif %}
+            </div>
+          </div>
+          {% else %}Sin detalle de productos{% endfor %}
+        </td>
+        <td data-label="Venta / envío"><strong>Envío #{{ s.envio_id }}</strong><small>Venta {{ s.ordenes }}</small></td>
+        <td data-label="Fecha">{{ s.fecha }}</td>
+        <td data-label="Etiqueta">
+          <span class="pedido-badge badge-{{ s.grupo }}">
           {% if s.grupo=='impresas' %}Impresa
           {% elif s.grupo=='confirmar' %}PDF generado
           {% elif s.grupo=='finalizadas' %}Finalizado
           {% elif s.status and s.status.can_print %}Lista para imprimir
           {% else %}Pendiente{% endif %}
-        </span>
-        <input type="checkbox" form="labels-bulk" name="shipment_ids" value="{{ s.envio_id }}"
-          aria-label="Seleccionar envío {{ s.envio_id }}"
-          {% if not s.status or not s.status.can_print or not s.fresh %}disabled{% endif %}>
-      </div>
-      <div class="pedido-ids"><strong>Envío #{{ s.envio_id }}</strong><small>{{ s.fecha }}</small></div>
-      {% for l in s.lineas %}
-      <div class="pedido-item">
-        {% if l.foto_url or l.foto_local %}
-        <img loading="lazy" src="{{ l.foto_url or url_for('photo',name=l.foto_local) }}" alt="{{ l.nombre }}">
-        {% else %}<span class="pedido-placeholder">Sin foto</span>{% endif %}
-        <div><b>{{ l.nombre }}</b><small>Cantidad: {{ l.cantidad }}</small>
-        {% if l.detalle or l.variante %}<small>{{ l.detalle or l.variante }}</small>{% endif %}
-        {% if l.sku %}<small>SKU {{ l.sku }}</small>{% endif %}
-        {% if l.foto_referencia %}<small>Foto de referencia</small>{% endif %}</div>
-      </div>
-      {% else %}<p>Sin detalle de productos.</p>{% endfor %}
-      <div class="pedido-foot">
-        <small>Venta {{ s.ordenes }}</small>
-        {% if s.status and s.status.date_first_printed %}
-        <small>Primera impresión {{ s.status.date_first_printed|fecha_etiqueta }}</small>
-        {% endif %}
-        {% if s.error %}<small>{{ s.error }}</small>{% endif %}
-        {% if s.grupo=='pendientes' and s.status and not s.status.can_print %}
-        <small>{{ s.status.reason }}</small>
-        {% endif %}
-        <form method="post" action="{{ url_for('reportes.labels_print') }}" target="_blank" rel="noopener">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="hidden" name="desde" value="{{ desde }}"><input type="hidden" name="hasta" value="{{ hasta }}">
-          <input type="hidden" name="shipment_ids" value="{{ s.envio_id }}">
-          <button class="button dark small" {% if not s.status or not s.status.can_print or not s.fresh %}disabled{% endif %}>
-            {{ 'Reimprimir' if s.printed or s.generated else 'Imprimir etiqueta' }}
-          </button>
-        </form>
-        {% if s.generated and not s.confirmed and not s.printed %}
-        <form method="post" action="{{ url_for('reportes.labels_confirm') }}">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="hidden" name="desde" value="{{ desde }}"><input type="hidden" name="hasta" value="{{ hasta }}">
-          <input type="hidden" name="shipment_id" value="{{ s.envio_id }}">
-          <input type="hidden" name="confirmada" value="1">
-          <button class="button outline small">Marcar impresa</button>
-        </form>
-        {% endif %}
-      </div>
-    </article>
-    {% else %}<p>No hay pedidos en este estado.</p>{% endfor %}
+          </span>
+          {% if s.status and s.status.date_first_printed %}<small>{{ s.status.date_first_printed|fecha_etiqueta }}</small>{% endif %}
+          {% if s.grupo=='pendientes' and s.status and not s.status.can_print %}<small>{{ s.status.reason }}</small>{% endif %}
+          {% if s.error %}<small>{{ s.error }}</small>{% endif %}
+        </td>
+        <td data-label="Acción">
+          <input type="checkbox" form="labels-bulk" name="shipment_ids" value="{{ s.envio_id }}"
+             aria-label="Seleccionar envío {{ s.envio_id }}" {% if not s.status or not s.status.can_print or not s.fresh %}disabled{% endif %}>
+          <form method="post" action="{{ url_for('reportes.labels_print') }}" target="_blank" rel="noopener">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="desde" value="{{ desde }}"><input type="hidden" name="hasta" value="{{ hasta }}">
+            <input type="hidden" name="shipment_ids" value="{{ s.envio_id }}">
+            <button class="button dark small" {% if not s.status or not s.status.can_print or not s.fresh %}disabled{% endif %}>{{ 'Reimprimir' if s.printed or s.generated else 'Imprimir etiqueta' }}</button>
+          </form>
+          {% if s.generated and not s.confirmed and not s.printed %}
+          <form method="post" action="{{ url_for('reportes.labels_confirm') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="desde" value="{{ desde }}"><input type="hidden" name="hasta" value="{{ hasta }}">
+            <input type="hidden" name="shipment_id" value="{{ s.envio_id }}"><input type="hidden" name="confirmada" value="1">
+            <button class="button outline small">Marcar impresa</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}<tr><td colspan="5">No hay pedidos en este estado.</td></tr>{% endfor %}
+      </tbody>
+    </table>
   </div>
   <nav class="report-exports">
     {% if page>1 %}<a class="button outline" href="{{ url_for('reportes.labels_page',desde=desde,hasta=hasta,vista=vista,pagina=page-1) }}">← Anterior</a>{% endif %}

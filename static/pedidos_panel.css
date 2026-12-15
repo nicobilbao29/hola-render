@@ -1,40 +1,50 @@
-
-.admin-wrap:has(.pedidos-panel) { max-width: 1600px; width: calc(100% - 40px); }
-.pedidos-heading, .pedidos-tools, .pedidos-bulk, .pedido-top, .pedido-ids {
-  display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;
-}
-.pedidos-heading { margin:20px 0; }
+.admin-wrap:has(.pedidos-panel) { max-width: 1600px; width: calc(100% - 48px); }
+.pedidos-panel { --borde: #dce2d9; color: #26362c; }
+.pedidos-heading, .pedidos-tools { display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+.pedidos-heading { justify-content:space-between; margin:20px 0 8px; }
 .pedidos-heading h2 { margin:4px 0; font-size:clamp(26px,4vw,42px); }
-.pedidos-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:10px; margin:20px 0; }
-.pedido-stat { display:flex; flex-direction:column; padding:15px; border-radius:12px; border:2px solid transparent; }
-.pedido-stat strong { font-size:30px; line-height:1.2; }
+.pedidos-stats { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; margin:18px 0; }
+.pedido-stat { display:flex; flex-direction:column; padding:12px 16px; border:2px solid transparent; border-radius:10px; }
+.pedido-stat strong { font-size:28px; line-height:1.2; }
 .stat-todas { background:#e6edf7; color:#264875; }
 .stat-pendientes { background:#fff0ca; color:#79500b; }
 .stat-confirmar { background:#eee6fa; color:#58368a; }
 .stat-impresas { background:#dcefe2; color:#215c38; }
 .stat-finalizadas { background:#e8e9eb; color:#454b53; }
 .pedido-stat.selected { border-color:currentColor; }
-.pedidos-tools, .pedidos-bulk { justify-content:flex-start; margin:16px 0; }
-.pedidos-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr)); gap:14px; }
-.pedido-card { min-width:0; background:white; border:1px solid #dce2d8; border-top:4px solid #e2ae37; border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:10px; }
-.card-impresas { border-top-color:#41935e; }
-.card-confirmar { border-top-color:#8862bd; }
-.card-finalizadas { border-top-color:#87919a; }
-.pedido-badge { background:#fff0ca; color:#79500b; border-radius:20px; font-weight:700; padding:6px 10px; font-size:12px; }
-.card-impresas .pedido-badge { background:#dcefe2; color:#215c38; }
-.card-confirmar .pedido-badge { background:#eee6fa; color:#58368a; }
-.card-finalizadas .pedido-badge { background:#e8e9eb; color:#454b53; }
-.pedido-ids { align-items:flex-start; flex-direction:column; gap:3px; overflow-wrap:anywhere; }
-.pedido-item { display:flex; align-items:center; gap:10px; padding:8px 0; border-top:1px solid #edf0eb; min-width:0; }
-.pedido-item img, .pedido-placeholder { width:62px; height:62px; flex:0 0 62px; object-fit:contain; background:#f1f3ed; border-radius:6px; }
+.pedidos-tools { margin:14px 0; }
+.pedidos-tools label { display:flex; align-items:center; gap:8px; }
+.pedidos-list { border:1px solid var(--borde); border-radius:12px; overflow:hidden; background:white; }
+.pedidos-table { width:100%; table-layout:fixed; border-collapse:collapse; text-align:left; font-size:14px; }
+.pedidos-table th, .pedidos-table td { padding:13px 12px; vertical-align:middle; overflow-wrap:anywhere; }
+.pedidos-table th { background:#e9eee7; color:#425545; font-size:12px; }
+.pedidos-table th:nth-child(1) { width:36%; }
+.pedidos-table th:nth-child(2) { width:19%; }
+.pedidos-table th:nth-child(3) { width:11%; }
+.pedidos-table th:nth-child(4) { width:17%; }
+.pedidos-table th:nth-child(5) { width:17%; }
+.pedidos-table td { border-top:1px solid var(--borde); }
+.pedidos-table tbody tr:nth-child(even) { background:#f8faf7; }
+.pedidos-table small { display:block; margin-top:3px; color:#566358; font-size:12px; }
+.pedido-item { display:flex; align-items:center; gap:12px; min-width:0; }
+.pedido-item + .pedido-item { margin-top:10px; }
+.pedido-item img, .pedido-placeholder { width:68px; height:68px; flex:0 0 68px; object-fit:contain; border-radius:6px; background:#eef1eb; }
 .pedido-placeholder { display:grid; place-items:center; font-size:11px; }
-.pedido-item div { min-width:0; overflow-wrap:anywhere; font-size:13px; }
-.pedido-card small { display:block; color:#566358; font-size:12px; overflow-wrap:anywhere; }
-.pedido-foot { margin-top:auto; display:grid; gap:6px; }
-.pedido-foot button { width:100%; }
-@media(max-width:600px) {
+.pedido-item div { min-width:0; }
+.pedido-badge { display:inline-block; border-radius:18px; padding:5px 9px; font-size:12px; font-weight:700; }
+.badge-pendientes { background:#fff0ca; color:#79500b; }
+.badge-confirmar { background:#eee6fa; color:#58368a; }
+.badge-impresas { background:#dcefe2; color:#215c38; }
+.badge-finalizadas { background:#e8e9eb; color:#454b53; }
+.pedidos-table td form { margin:5px 0 0; }
+.pedidos-table td button { max-width:100%; white-space:normal; }
+@media (max-width:760px) {
   .admin-wrap:has(.pedidos-panel) { width:calc(100% - 24px); }
   .pedidos-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .pedidos-table, .pedidos-table tbody, .pedidos-table tr, .pedidos-table td { display:block; width:100%; }
+  .pedidos-table thead { display:none; }
+  .pedidos-table tr { padding:10px; border-top:1px solid var(--borde); }
+  .pedidos-table td { padding:5px 8px; border:0; }
+  .pedidos-table td:not(:first-child)::before { content:attr(data-label) " · "; font-weight:700; }
+  .pedidos-table td form { display:inline-block; }
 }
-
-.pedidos-grid { grid-template-columns: 1fr; }
