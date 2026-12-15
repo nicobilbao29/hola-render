@@ -16,7 +16,7 @@
 .pedidos-tools label { display:flex; align-items:center; gap:8px; }
 .pedidos-list { border:1px solid var(--borde); border-radius:12px; overflow:hidden; background:white; }
 .pedidos-table { width:100%; table-layout:fixed; border-collapse:collapse; text-align:left; font-size:14px; }
-.pedidos-table th, .pedidos-table td { padding:13px 12px; vertical-align:middle; overflow-wrap:anywhere; }
+.pedidos-table th, .pedidos-table td { padding:13px 12px; vertical-align:middle; white-space:normal; overflow-wrap:anywhere; }
 .pedidos-table th { background:#e9eee7; color:#425545; font-size:12px; }
 .pedidos-table th:nth-child(1) { width:36%; }
 .pedidos-table th:nth-child(2) { width:19%; }
@@ -30,7 +30,8 @@
 .pedido-item + .pedido-item { margin-top:10px; }
 .pedido-item img, .pedido-placeholder { width:68px; height:68px; flex:0 0 68px; object-fit:contain; border-radius:6px; background:#eef1eb; }
 .pedido-placeholder { display:grid; place-items:center; font-size:11px; }
-.pedido-item div { min-width:0; }
+.pedido-item > div { flex:1 1 0; min-width:0; }
+.pedido-item b { display:block; white-space:normal; overflow-wrap:anywhere; }
 .pedido-badge { display:inline-block; border-radius:18px; padding:5px 9px; font-size:12px; font-weight:700; }
 .badge-pendientes { background:#fff0ca; color:#79500b; }
 .badge-confirmar { background:#eee6fa; color:#58368a; }
