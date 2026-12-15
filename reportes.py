@@ -73,11 +73,15 @@ def day(value):
     return date.fromisoformat(value).isoformat()
 
 
-def local_day(value):
+def local_sale_time(value):
     result=datetime.fromisoformat(str(value).replace('Z','+00:00'))
     if result.tzinfo is None:
         raise ValueError('La fecha de la venta no incluye zona horaria.')
-    return result.astimezone(ZONE).date().isoformat()
+    return result.astimezone(ZONE)
+
+
+def local_day(value):
+    return local_sale_time(value).date().isoformat()
 
 
 def validate_backup(rows):
@@ -133,7 +137,8 @@ def install(app,db,private,wa_link,limiter):
         if str(order.get('id'))!=oid or str((order.get('seller') or {}).get('id'))!=seller:
             raise ValueError('La venta no pertenece al vendedor conectado.')
         if order.get('currency_id')!='CLP': raise ValueError('Esta versión admite ventas en CLP.')
-        fecha=local_day(order.get('date_closed') or order.get('date_created'))
+        sale_time=local_sale_time(order.get('date_closed') or order.get('date_created'))
+        fecha=sale_time.date().isoformat()
         lines=order.get('order_items')
         if not isinstance(lines,list) or not 1<=len(lines)<=999: raise ValueError('Detalle de venta no compatible.')
         parsed=[]; fees=0; complete=True
@@ -172,11 +177,23 @@ def install(app,db,private,wa_link,limiter):
                 if app.extensions.get('publicaciones'):app.extensions['publicaciones']['record_order'](c,order)
                 if ship:
                     c.execute('INSERT OR IGNORE INTO negocio_envios VALUES (?,?,NULL,?)',(seller,ship,now))
+        # Guardar la hora de la venta informada por ML, sin confundirla con la sincronización.
+        with ml['state_db']() as c:
+            c.execute('INSERT OR REPLACE INTO estado VALUES (?,?)',
+              (f'venta_hora:{seller}:{oid}',sale_time.isoformat(timespec='seconds')))
+        buyer=order.get('buyer') or {}
+        if not isinstance(buyer,dict):buyer={}
+        buyer_name=' '.join(str(buyer.get(k) or '').strip() for k in ('first_name','last_name')).strip()[:160]
+        with ml['state_db']() as c:
+            c.execute('INSERT OR REPLACE INTO estado VALUES (?,?)',
+              (f'comprador_orden:{seller}:{oid}',buyer_name))
         # La venta dispara una lectura del stock vigente, no un segundo descuento.
         ml['enqueue'](sorted({line[1] for line in parsed} | {line['item_id'] for line in previous.values()}))
         if ship:
             queue('envio',ship)
-            if order.get('status')=='paid':queue('etiqueta',ship)
+            if order.get('status')=='paid':
+                queue('etiqueta',ship)
+                queue('destinatario',ship)
         elif order.get('status')=='paid': queue('vincular_envio',oid)
         if order.get('status')=='paid':
             with ml['state_db']() as c:
@@ -206,6 +223,27 @@ def install(app,db,private,wa_link,limiter):
                 c.execute('INSERT OR IGNORE INTO negocio_envios VALUES (?,?,NULL,?)',(seller,ship,now))
         queue('envio',ship)
         queue('etiqueta',ship)
+        queue('destinatario',ship)
+
+    def import_recipient(ship):
+        if not re.fullmatch(r'[0-9]{1,25}',ship):raise ValueError('Envío no válido.')
+        seller=ml['get']('seller')
+        shipment=api_request('/shipments/'+ship+'?views=destination',ml['access_token'](),
+          extra_headers={'x-format-new':'true','X-Api-Version':'2'})
+        origin=shipment.get('origin') or {}
+        sender_ids=[str(v) for v in (shipment.get('sender_id'),origin.get('sender_id') if isinstance(origin,dict) else None) if v is not None]
+        if str(shipment.get('id'))!=ship or not sender_ids or any(v!=seller for v in sender_ids):
+            raise ValueError('El envío no pertenece al vendedor conectado.')
+        address=shipment.get('receiver_address') or {}
+        if not isinstance(address,dict):address={}
+        state=address.get('state') or {}
+        region=state.get('name') if isinstance(state,dict) else state
+        name=address.get('receiver_name') or ''
+        # Solo se conservan nombre y región, sin domicilio ni teléfono.
+        details={'nombre':str(name)[:160].strip(),'region':str(region or '')[:120].strip()}
+        with ml['state_db']() as c:
+            c.execute('INSERT OR REPLACE INTO estado VALUES (?,?)',
+              (f'destinatario:{seller}:{ship}',json.dumps(details,ensure_ascii=False)))
 
     def start_scan(start,end):
         with ml['state_db']() as c:
@@ -243,7 +281,7 @@ def install(app,db,private,wa_link,limiter):
             job=c.execute('SELECT * FROM reportes_pendientes WHERE proximo<=? ORDER BY proximo,clave LIMIT 1',(time.time(),)).fetchone()
         if job:
             try:
-                handler={'venta':import_order,'envio':import_shipping,'facturacion':shipping_features['import_billing'],'primera_venta':publication_features['first_sale'],'etiqueta':refresh_label_status,'vincular_envio':link_order_shipment,
+                handler={'venta':import_order,'envio':import_shipping,'facturacion':shipping_features['import_billing'],'primera_venta':publication_features['first_sale'],'etiqueta':refresh_label_status,'vincular_envio':link_order_shipment,'destinatario':import_recipient,
                   'ficha_pedido':lambda item:preparacion.refresh_item(item,ml['get']('seller'),ml['access_token'],ml['state_db'],queue,db),
                   'foto_pedido':lambda resource:preparacion.refresh_photo(resource,ml['get']('seller'),ml['state_db'],data)}.get(job['tipo'])
                 if not handler:raise ValueError('Tarea no compatible.')
@@ -320,6 +358,29 @@ def install(app,db,private,wa_link,limiter):
             expenses=[dict(r) for r in c.execute('SELECT * FROM negocio_gastos WHERE fecha BETWEEN ? AND ? ORDER BY fecha DESC,id DESC',(start,end))]
             metrics=[dict(r) for r in c.execute('SELECT * FROM catalogo_metricas WHERE fecha BETWEEN ? AND ?',(start,end))]
             financial=shipping_features['economic_details'](c,seller,sales,all_paid)
+        # Las ventas antiguas recuperan la hora al volver a importarse desde ML.
+        with ml['state_db']() as c:
+            prefix=f'venta_hora:{seller}:'
+            times={row['clave'][len(prefix):]:row['valor'] for row in c.execute(
+              'SELECT clave,valor FROM estado WHERE substr(clave,1,?)=?',(len(prefix),prefix))}
+        with ml['state_db']() as c:
+            prefix_order=f'comprador_orden:{seller}:'
+            prefix_ship=f'destinatario:{seller}:'
+            buyers={r['clave'][len(prefix_order):]:r['valor'] for r in c.execute(
+              'SELECT clave,valor FROM estado WHERE substr(clave,1,?)=?',(len(prefix_order),prefix_order))}
+            recipients={}
+            for r in c.execute('SELECT clave,valor FROM estado WHERE substr(clave,1,?)=?',(len(prefix_ship),prefix_ship)):
+                try:
+                    value=json.loads(r['valor'])
+                    if isinstance(value,dict):recipients[r['clave'][len(prefix_ship):]]=value
+                except (ValueError,TypeError):pass
+        for sale in sales:
+            recipient=recipients.get(sale['envio_id'],{})
+            sale['comprador_nombre']=buyers.get(sale['id']) or recipient.get('nombre') or ''
+            sale['comprador_region']=recipient.get('region') or ''
+            stamp=times.get(sale['id'],'')
+            sale['hora_chile']=stamp[11:16] if len(stamp)>=16 and stamp[:10]==sale['fecha'] else ''
+        sales.sort(key=lambda sale:(sale['fecha'],sale['hora_chile'],sale['id']),reverse=True)
         gross=sum(r['total'] for r in paid); fees=sum(r['comision'] or 0 for r in paid)
         costs=sum(r['cantidad']*r['costo'] for r in lines if r['costo'] is not None)
         shipping=financial['regular']+financial['carrier']; credit=financial['credit']; expense=sum(r['monto'] for r in expenses)
