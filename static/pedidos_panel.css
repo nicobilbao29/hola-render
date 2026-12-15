@@ -18,11 +18,12 @@
 .pedidos-table { width:100%; table-layout:fixed; border-collapse:collapse; text-align:left; font-size:14px; }
 .pedidos-table th, .pedidos-table td { padding:13px 12px; vertical-align:middle; white-space:normal; overflow-wrap:anywhere; }
 .pedidos-table th { background:#e9eee7; color:#425545; font-size:12px; }
-.pedidos-table th:nth-child(1) { width:36%; }
-.pedidos-table th:nth-child(2) { width:19%; }
-.pedidos-table th:nth-child(3) { width:11%; }
-.pedidos-table th:nth-child(4) { width:17%; }
-.pedidos-table th:nth-child(5) { width:17%; }
+.pedidos-table th:nth-child(1) { width:29%; }
+.pedidos-table th:nth-child(2) { width:16%; }
+.pedidos-table th:nth-child(3) { width:10%; }
+.pedidos-table th:nth-child(4) { width:15%; }
+.pedidos-table th:nth-child(5) { width:15%; }
+.pedidos-table th:nth-child(6) { width:15%; }
 .pedidos-table td { border-top:1px solid var(--borde); }
 .pedidos-table tbody tr:nth-child(even) { background:#f8faf7; }
 .pedidos-table small { display:block; margin-top:3px; color:#566358; font-size:12px; }

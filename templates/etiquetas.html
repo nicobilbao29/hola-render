@@ -1,7 +1,7 @@
 {% extends 'admin_base.html' %}
 {% block admin_title %}Preparar pedidos{% endblock %}
 {% block admin_content %}
-<link rel="stylesheet" href="{{ url_for('static',filename='pedidos_panel.css') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='pedidos_panel.css',v='3') }}">
 <div class="pedidos-panel">
   <a class="text-link" href="{{ url_for('reportes.dashboard',desde=desde,hasta=hasta) }}">← Dashboard</a>
   <header class="pedidos-heading">
@@ -46,7 +46,7 @@
   </form>
   <div class="pedidos-list">
     <table class="pedidos-table">
-      <thead><tr><th>Producto comprado</th><th>Venta / envío</th><th>Fecha</th><th>Etiqueta</th><th>Acción</th></tr></thead>
+      <thead><tr><th>Producto comprado</th><th>Venta / envío</th><th>Fecha y hora</th><th>Comprador / región</th><th>Etiqueta</th><th>Acción</th></tr></thead>
       <tbody>
       {% for s in shipments %}
       <tr>
@@ -64,7 +64,8 @@
           {% else %}Sin detalle de productos{% endfor %}
         </td>
         <td data-label="Venta / envío"><strong>Envío #{{ s.envio_id }}</strong><small>Venta {{ s.ordenes }}</small></td>
-        <td data-label="Fecha">{{ s.fecha }}</td>
+        <td data-label="Fecha y hora">{{ s.fecha }}<small>{{ s.hora_chile or 'Hora pendiente' }}</small></td>
+        <td data-label="Comprador / región">{{ s.comprador_nombre or 'No informado' }}<small>{{ s.comprador_region or 'Región no informada' }}</small></td>
         <td data-label="Etiqueta">
           <span class="pedido-badge badge-{{ s.grupo }}">
           {% if s.grupo=='impresas' %}Impresa
@@ -96,7 +97,7 @@
           {% endif %}
         </td>
       </tr>
-      {% else %}<tr><td colspan="5">No hay pedidos en este estado.</td></tr>{% endfor %}
+      {% else %}<tr><td colspan="6">No hay pedidos en este estado.</td></tr>{% endfor %}
       </tbody>
     </table>
   </div>

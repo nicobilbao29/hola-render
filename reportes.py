@@ -345,6 +345,27 @@ def install(app,db,private,wa_link,limiter):
             return start,end
         except ValueError: abort(400,'Revisa las fechas del período.')
 
+    def attach_sale_details(sales,seller):
+        # Datos de ML guardados durante la sincronización.
+        with ml['state_db']() as c:
+            def values(prefix):
+                return {r['clave'][len(prefix):]:r['valor'] for r in c.execute(
+                  'SELECT clave,valor FROM estado WHERE substr(clave,1,?)=?',(len(prefix),prefix))}
+            times=values(f'venta_hora:{seller}:')
+            buyers=values(f'comprador_orden:{seller}:')
+            recipients={}
+            for ship,raw in values(f'destinatario:{seller}:').items():
+                try:
+                    value=json.loads(raw)
+                    if isinstance(value,dict):recipients[ship]=value
+                except (ValueError,TypeError):pass
+        for sale in sales:
+            recipient=recipients.get(sale['envio_id'],{})
+            sale['comprador_nombre']=buyers.get(sale['id']) or recipient.get('nombre') or ''
+            sale['comprador_region']=recipient.get('region') or ''
+            stamp=times.get(sale['id'],'')
+            sale['hora_chile']=stamp[11:16] if len(stamp)>=16 and stamp[:10]==sale['fecha'] else ''
+
     def report(start,end):
         seller=ml['get']('seller')
         with db() as c:
@@ -358,28 +379,7 @@ def install(app,db,private,wa_link,limiter):
             expenses=[dict(r) for r in c.execute('SELECT * FROM negocio_gastos WHERE fecha BETWEEN ? AND ? ORDER BY fecha DESC,id DESC',(start,end))]
             metrics=[dict(r) for r in c.execute('SELECT * FROM catalogo_metricas WHERE fecha BETWEEN ? AND ?',(start,end))]
             financial=shipping_features['economic_details'](c,seller,sales,all_paid)
-        # Las ventas antiguas recuperan la hora al volver a importarse desde ML.
-        with ml['state_db']() as c:
-            prefix=f'venta_hora:{seller}:'
-            times={row['clave'][len(prefix):]:row['valor'] for row in c.execute(
-              'SELECT clave,valor FROM estado WHERE substr(clave,1,?)=?',(len(prefix),prefix))}
-        with ml['state_db']() as c:
-            prefix_order=f'comprador_orden:{seller}:'
-            prefix_ship=f'destinatario:{seller}:'
-            buyers={r['clave'][len(prefix_order):]:r['valor'] for r in c.execute(
-              'SELECT clave,valor FROM estado WHERE substr(clave,1,?)=?',(len(prefix_order),prefix_order))}
-            recipients={}
-            for r in c.execute('SELECT clave,valor FROM estado WHERE substr(clave,1,?)=?',(len(prefix_ship),prefix_ship)):
-                try:
-                    value=json.loads(r['valor'])
-                    if isinstance(value,dict):recipients[r['clave'][len(prefix_ship):]]=value
-                except (ValueError,TypeError):pass
-        for sale in sales:
-            recipient=recipients.get(sale['envio_id'],{})
-            sale['comprador_nombre']=buyers.get(sale['id']) or recipient.get('nombre') or ''
-            sale['comprador_region']=recipient.get('region') or ''
-            stamp=times.get(sale['id'],'')
-            sale['hora_chile']=stamp[11:16] if len(stamp)>=16 and stamp[:10]==sale['fecha'] else ''
+        attach_sale_details(sales,seller)
         sales.sort(key=lambda sale:(sale['fecha'],sale['hora_chile'],sale['id']),reverse=True)
         gross=sum(r['total'] for r in paid); fees=sum(r['comision'] or 0 for r in paid)
         costs=sum(r['cantidad']*r['costo'] for r in lines if r['costo'] is not None)
@@ -492,7 +492,22 @@ def install(app,db,private,wa_link,limiter):
         by_ship={}
         for line in lines:
             by_ship.setdefault(line['envio_id'],[]).append(line)
+        # Un envío puede agrupar varias órdenes del mismo comprador.
+        details=[]
+        for shipment in selected:
+            ids=(shipment.get('ordenes') or '').split(',')
+            for oid in ids:
+                if oid:details.append({'id':oid,'envio_id':shipment['envio_id'],'fecha':shipment['fecha']})
+        attach_sale_details(details,ml['get']('seller'))
+        by_order={d['id']:d for d in details}
         for s in selected:
+            orders=[by_order[oid] for oid in (s.get('ordenes') or '').split(',') if oid in by_order]
+            names=list(dict.fromkeys(d['comprador_nombre'] for d in orders if d['comprador_nombre']))
+            regions=list(dict.fromkeys(d['comprador_region'] for d in orders if d['comprador_region']))
+            hours=[d['hora_chile'] for d in orders if d['hora_chile']]
+            s['comprador_nombre']=', '.join(names)
+            s['comprador_region']=', '.join(regions)
+            s['hora_chile']=max(hours) if hours else ''
             s['lineas']=by_ship.get(s['envio_id'],[])
 
         return render_template('etiquetas.html',desde=start,hasta=end,
@@ -523,7 +538,9 @@ def install(app,db,private,wa_link,limiter):
                 raise ValueError('Selecciona un período más pequeño.')
             with StorageLock(data/'.mercadolibre_operation.lock').acquire(timeout=2):
                 with ml['state_db']() as c:
-                    for row in ships:queue('etiqueta',row['envio_id'],c)
+                    for row in ships:
+                        queue('etiqueta',row['envio_id'],c)
+                        queue('destinatario',row['envio_id'],c)
                     for row in missing:queue('vincular_envio',row['id'],c)
             flash('Consulta solicitada. Recarga cuando termine la cola.','success')
         except (ValueError,TimeoutError) as e:
