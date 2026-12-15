@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 from flask import Blueprint, Response, abort, flash, redirect, render_template, request, send_file, session, url_for
 from mercadolibre import MeliError, api_request, download_shipment_labels
 from respaldos import StorageLock
+import preparacion
 
 ZONE = ZoneInfo('America/Santiago')
 # Importes monetarios en centésimas de CLP para no perder decimales de comisiones.
@@ -177,6 +178,12 @@ def install(app,db,private,wa_link,limiter):
             queue('envio',ship)
             if order.get('status')=='paid':queue('etiqueta',ship)
         elif order.get('status')=='paid': queue('vincular_envio',oid)
+        if order.get('status')=='paid':
+            with ml['state_db']() as c:
+                for item,variant in {(line[1],line[2]) for line in parsed}:
+                    ficha=preparacion.read_ficha(c,seller,item)
+                    if variant not in ficha:queue('ficha_pedido',item,c)
+                    else:queue('foto_pedido',item+'|'+variant,c)
 
     def link_order_shipment(oid):
         if not re.fullmatch(r'[0-9]{1,25}',oid):raise ValueError('Venta no válida.')
@@ -236,7 +243,9 @@ def install(app,db,private,wa_link,limiter):
             job=c.execute('SELECT * FROM reportes_pendientes WHERE proximo<=? ORDER BY proximo,clave LIMIT 1',(time.time(),)).fetchone()
         if job:
             try:
-                handler={'venta':import_order,'envio':import_shipping,'facturacion':shipping_features['import_billing'],'primera_venta':publication_features['first_sale'],'etiqueta':refresh_label_status,'vincular_envio':link_order_shipment}.get(job['tipo'])
+                handler={'venta':import_order,'envio':import_shipping,'facturacion':shipping_features['import_billing'],'primera_venta':publication_features['first_sale'],'etiqueta':refresh_label_status,'vincular_envio':link_order_shipment,
+                  'ficha_pedido':lambda item:preparacion.refresh_item(item,ml['get']('seller'),ml['access_token'],ml['state_db'],queue,db),
+                  'foto_pedido':lambda resource:preparacion.refresh_photo(resource,ml['get']('seller'),ml['state_db'],data)}.get(job['tipo'])
                 if not handler:raise ValueError('Tarea no compatible.')
                 handler(job['recurso'])
                 with ml['state_db']() as c: c.execute('DELETE FROM reportes_pendientes WHERE clave=? AND version=?',(job['clave'],job['version']))
@@ -376,8 +385,13 @@ def install(app,db,private,wa_link,limiter):
                     try:fresh=0<=(datetime.now(timezone.utc)-datetime.fromisoformat(status.get('updated',''))).total_seconds()<=900
                     except (ValueError,TypeError):pass
                 failure=c.execute("SELECT error FROM reportes_pendientes WHERE clave=? AND error!=''",('etiqueta:'+row['envio_id'],)).fetchone()
-                shipments.append({**dict(row),'status':status,'fresh':fresh,'error':failure['error'] if failure else ''})
-            pending=c.execute("SELECT COUNT(*) FROM reportes_pendientes WHERE tipo IN ('etiqueta','vincular_envio')").fetchone()[0]
+                ship=row['envio_id']
+                marked=c.execute('SELECT 1 FROM estado WHERE clave=?',(f'etiqueta_confirmada:{seller}:{ship}',)).fetchone()
+                generated=c.execute('SELECT 1 FROM estado WHERE clave=?',(f'etiqueta_pdf:{seller}:{ship}',)).fetchone()
+                printed=bool(marked or (status and status.get('substatus')=='printed'))
+                shipments.append({**dict(row),'status':status,'fresh':fresh,'error':failure['error'] if failure else '',
+                  'printed':printed,'confirmed':bool(marked),'generated':bool(generated)})
+            pending=c.execute("SELECT COUNT(*) FROM reportes_pendientes WHERE tipo IN ('etiqueta','vincular_envio','ficha_pedido','foto_pedido')").fetchone()[0]
         return shipments,pending,total,missing
 
     @bp.get('/admin/reportes/etiquetas')
@@ -386,8 +400,73 @@ def install(app,db,private,wa_link,limiter):
         start,end=period()
         page=label_page_number(request.args.get('pagina'))
         shipments,pending,total,missing=label_shipments(start,end,page)
+        lines=preparacion.order_lines(db,ml['state_db'],data,ml['get']('seller'),start,end,[s['envio_id'] for s in shipments])
+        by_ship={}
+        for line in lines:by_ship.setdefault(line['envio_id'],[]).append(line)
+        for shipment in shipments:shipment['lineas']=by_ship.get(shipment['envio_id'],[])
         return render_template('etiquetas.html',desde=start,hasta=end,today=datetime.now(ZONE).date().isoformat(),
           shipments=shipments,pending=pending,total=total,missing=missing,page=page,connected=bool(ml['get']('seller')))
+
+    @bp.post('/admin/reportes/etiquetas/preparar-fotos')
+    @private
+    def labels_prepare():
+        try:
+            start=day(request.form.get('desde',''));end=day(request.form.get('hasta',''))
+            if start>end:raise ValueError('Revisa las fechas del período.')
+            seller=ml['get']('seller')
+            if not seller or not ml['get']('refresh'):raise ValueError('Conecta primero tu cuenta de Mercado Libre.')
+            with db() as c:
+                items=c.execute('''SELECT DISTINCT l.item_id FROM negocio_lineas l JOIN negocio_ventas v ON v.id=l.venta_id
+                  WHERE v.seller_id=? AND v.estado='paid' AND v.fecha BETWEEN ? AND ? LIMIT 5001''',(seller,start,end)).fetchall()
+            if len(items)>5000:raise ValueError('Reduce el período a un máximo de 5.000 publicaciones.')
+            with ml['state_db']() as c:
+                for item in items:queue('ficha_pedido',item['item_id'],c)
+            flash(f'Se agendó actualizar fotos y variantes de {len(items)} publicaciones. Recarga cuando termine la cola.','success')
+        except ValueError as e:flash(str(e),'error')
+        return redirect(url_for('reportes.labels_page',desde=request.form.get('desde',''),hasta=request.form.get('hasta','')))
+
+    @bp.get('/admin/reportes/etiquetas/excel')
+    @private
+    def labels_excel():
+        start,end=period()
+        seller=ml['get']('seller')
+        if not seller:abort(400,'Conecta primero tu cuenta de Mercado Libre.')
+        lines=preparacion.order_lines(db,ml['state_db'],data,seller,start,end)
+        if len(lines)>10000:abort(400,'Reduce el período a un máximo de 10.000 líneas de productos.')
+        statuses={}
+        with ml['state_db']() as c:
+            for ship in {line['envio_id'] for line in lines if line['envio_id']}:
+                marked=c.execute('SELECT 1 FROM estado WHERE clave=?',(f'etiqueta_confirmada:{seller}:{ship}',)).fetchone()
+                generated=c.execute('SELECT 1 FROM estado WHERE clave=?',(f'etiqueta_pdf:{seller}:{ship}',)).fetchone()
+                row=c.execute('SELECT valor FROM estado WHERE clave=?',(f'etiqueta:{seller}:{ship}',)).fetchone()
+                try:status=json.loads(row['valor']) if row else {}
+                except (ValueError,TypeError):status={}
+                if not isinstance(status,dict):status={}
+                statuses[ship]=('Impresa' if marked or status.get('substatus')=='printed' else
+                  'PDF generado' if generated else 'Lista para imprimir' if status.get('can_print') else 'Pendiente o no disponible')
+        content=preparacion.preparation_excel(lines,data,statuses)
+        from excel_reportes import MIME
+        return Response(content,mimetype=MIME,headers={'Content-Disposition':f'attachment; filename="preparar_pedidos_{start}_{end}.xlsx"','Cache-Control':'no-store'})
+
+    @bp.post('/admin/reportes/etiquetas/confirmar')
+    @private
+    def labels_confirm():
+        ship=request.form.get('shipment_id','')
+        seller=ml['get']('seller')
+        if not seller or not re.fullmatch(r'[0-9]{1,25}',ship):abort(400)
+        with db() as c:
+            owned=c.execute("SELECT 1 FROM negocio_ventas WHERE seller_id=? AND envio_id=? AND estado='paid'",(seller,ship)).fetchone()
+        if not owned:abort(404)
+        with ml['state_db']() as c:
+            if request.form.get('confirmada')=='1':
+                generated=c.execute('SELECT 1 FROM estado WHERE clave=?',(f'etiqueta_pdf:{seller}:{ship}',)).fetchone()
+                if not generated:abort(400,'Abre primero el PDF de esta etiqueta.')
+                c.execute('INSERT OR REPLACE INTO estado VALUES (?,?)',(f'etiqueta_confirmada:{seller}:{ship}','1'))
+            else:
+                c.execute('DELETE FROM estado WHERE clave=?',(f'etiqueta_confirmada:{seller}:{ship}',))
+                c.execute('DELETE FROM estado WHERE clave=?',(f'etiqueta_pdf:{seller}:{ship}',))
+        flash('Estado local de impresión actualizado.','success')
+        return redirect(url_for('reportes.labels_page',desde=request.form.get('desde',''),hasta=request.form.get('hasta',''),pagina=label_page_number(request.form.get('pagina'))))
 
     @bp.post('/admin/reportes/etiquetas/actualizar')
     @private
@@ -454,6 +533,11 @@ def install(app,db,private,wa_link,limiter):
             if stale:raise ValueError('Actualiza primero el estado de estas etiquetas: '+', '.join(stale[:8])+'.')
             if not_ready:raise ValueError('No se imprimieron porque aún no están listas: '+'; '.join(not_ready[:5])+'.')
             pdf=download_shipment_labels(selected,ml['access_token']())
+            with ml['state_db']() as c:
+                for ship in selected:
+                    c.execute('INSERT OR REPLACE INTO estado VALUES (?,?)',(f'etiqueta_pdf:{seller}:{ship}',datetime.now(timezone.utc).isoformat()))
+                    try:queue('etiqueta',ship,c)
+                    except ValueError:pass  # El PDF sigue disponible si la cola está llena.
             filename='etiquetas_mercado_libre_'+datetime.now(ZONE).strftime('%Y%m%d_%H%M')+'.pdf'
             return send_file(io.BytesIO(pdf),mimetype='application/pdf',as_attachment=False,download_name=filename,max_age=0)
         except (ValueError,MeliError) as e:

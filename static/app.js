@@ -99,8 +99,8 @@ document.addEventListener('change', function(event) {
 
 // Selecciona únicamente los envíos disponibles en la página actual.
 document.querySelectorAll('[data-label-form]').forEach(form => {
-  const all = form.querySelector('[data-label-all]');
-  const labels = Array.from(form.querySelectorAll('input[name="shipment_ids"]:not(:disabled)'));
+  const all = document.querySelector('[data-label-all]');
+  const labels = Array.from(form.elements).filter(input => input.name === 'shipment_ids' && !input.disabled);
   if (!all) return;
   const sync = () => {
     const count = labels.filter(input => input.checked).length;

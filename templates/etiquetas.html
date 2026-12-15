@@ -1,11 +1,11 @@
 {% extends 'admin_base.html' %}
-{% block admin_title %}Etiquetas de envío{% endblock %}
+{% block admin_title %}Preparar pedidos y etiquetas{% endblock %}
 {% block admin_content %}
 <a class="text-link" href="{{ url_for('reportes.dashboard',desde=desde,hasta=hasta) }}">← Volver al dashboard</a>
 <section class="analytics-intro">
   <p class="eyebrow">MERCADO LIBRE · DESPACHOS</p>
-  <h2>Etiquetas de las ventas</h2>
-  <p>Revisa qué envíos tienen etiqueta disponible, selecciona los que necesitas y abre el PDF para imprimir.</p>
+  <h2>Preparar pedidos</h2>
+  <p>Revisa los productos de cada venta, prepara los paquetes e imprime sus etiquetas.</p>
 </section>
 <form class="report-filter" method="get">
   <label>Ventas desde<input type="date" name="desde" value="{{ desde }}" required></label>
@@ -13,9 +13,18 @@
   <button class="button dark">Ver ventas</button>
 </form>
 <section class="report-panel">
-  <div class="report-section-title"><h3>Estado de los envíos</h3><span class="report-tag">{{ total }} envíos</span></div>
-  {% if not connected %}<p class="report-warning">Conecta tu cuenta en <a href="{{ url_for('meli.dashboard') }}">Mercado Libre</a> para consultar etiquetas.</p>{% endif %}
-  {% if missing %}<p class="report-warning">{{ missing }} ventas pagadas todavía no tienen envío vinculado. Al actualizar se buscará el envío de hasta 50 de ellas. Si quedan pendientes, vuelve a actualizar o acota las fechas. Algunas ventas no tienen etiqueta de Mercado Libre.</p>{% endif %}
+  <div class="report-section-title"><h3>Productos y etiquetas</h3><span class="report-tag">{{ total }} envíos</span></div>
+  {% if not connected %}<p class="report-warning">Conecta tu cuenta desde <a href="{{ url_for('meli.dashboard') }}">Mercado Libre</a>.</p>{% endif %}
+  {% if missing %}<p class="report-warning">Hay {{ missing }} ventas pagadas sin envío vinculado. Consulta los estados para buscar sus envíos.</p>{% endif %}
+  <div class="report-exports">
+    <a class="button dark" href="{{ url_for('reportes.labels_excel',desde=desde,hasta=hasta) }}">Descargar Excel de pedidos ↓</a>
+    <form method="post" action="{{ url_for('reportes.labels_prepare') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="desde" value="{{ desde }}"><input type="hidden" name="hasta" value="{{ hasta }}">
+      <button class="button outline" {% if not connected %}disabled{% endif %}>Actualizar fotos y variantes</button>
+    </form>
+  </div>
+  <p class="field-hint">El Excel incluye todas las ventas pagadas del período, una fila por producto, con cantidades y fotos disponibles. Mientras se preparan las miniaturas, se incluye un enlace a la foto.</p>
   <form class="report-filter" method="post" action="{{ url_for('reportes.labels_refresh') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="desde" value="{{ desde }}"><input type="hidden" name="hasta" value="{{ hasta }}">
@@ -23,37 +32,73 @@
     <button class="button marketplace" {% if not connected %}disabled{% endif %}>Consultar estados en Mercado Libre</button>
     <a class="text-link" href="{{ url_for('reportes.labels_page',desde=desde,hasta=hasta,pagina=page) }}">Recargar resultados ↻</a>
   </form>
-  {% if pending %}<p class="report-warning">Hay {{ pending }} consultas en la cola. Recarga los resultados para ver los cambios.</p>{% endif %}
-  <p class="field-hint">Si faltan ventas, impórtalas desde el dashboard. Los estados se actualizan por consultas y avisos de Mercado Libre. Solo se pueden imprimir las etiquetas que Mercado Libre habilita.</p>
-  <form method="post" action="{{ url_for('reportes.labels_print') }}" target="_blank" rel="noopener" data-label-form>
+  {% if pending %}<p class="report-warning">Hay {{ pending }} consultas pendientes. Recarga los resultados cuando terminen.</p>{% endif %}
+  <form id="labels-bulk" method="post" action="{{ url_for('reportes.labels_print') }}" target="_blank" rel="noopener" data-label-form>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="desde" value="{{ desde }}"><input type="hidden" name="hasta" value="{{ hasta }}">
-    <div class="report-table"><table>
-      <thead><tr><th><input type="checkbox" data-label-all aria-label="Seleccionar todas las etiquetas disponibles"></th><th>Venta / envío</th><th>Fecha venta</th><th>Estado de etiqueta</th><th>Despacho estimado</th></tr></thead>
-      <tbody>
-      {% for s in shipments %}
+    <button class="button outline">Imprimir etiquetas seleccionadas ↗</button>
+  </form>
+  <div class="report-table"><table class="preparacion-table">
+    <thead><tr><th><input type="checkbox" data-label-all aria-label="Seleccionar etiquetas disponibles"></th><th>Producto comprado</th><th>Venta / envío</th><th>Fecha</th><th>Etiqueta</th><th>Despacho estimado</th><th>Acción</th></tr></thead>
+    <tbody>
+    {% for s in shipments %}
       <tr>
-        <td><input type="checkbox" name="shipment_ids" value="{{ s.envio_id }}" aria-label="Seleccionar envío {{ s.envio_id }}" {% if not s.status or not s.status.can_print or not s.fresh %}disabled{% endif %}></td>
+        <td><input type="checkbox" form="labels-bulk" name="shipment_ids" value="{{ s.envio_id }}" aria-label="Seleccionar envío {{ s.envio_id }}" {% if not s.status or not s.status.can_print or not s.fresh %}disabled{% endif %}></td>
+        <td>
+          {% for l in s.lineas %}
+          <div class="pedido-producto">
+            {% if l.foto_url or l.foto_local %}<img loading="lazy" src="{{ l.foto_url or url_for('photo',name=l.foto_local) }}" alt="{{ l.nombre }}">{% else %}<span class="pedido-sin-foto">Sin foto</span>{% endif %}
+            <div><strong>{{ l.nombre }}</strong><br><b>Cantidad: {{ l.cantidad }}</b>
+              {% if l.detalle or l.variante %}<br><small>Variante: {{ l.detalle or l.variante }}</small>{% endif %}
+              {% if l.sku %}<br><small>SKU: {{ l.sku }}</small>{% endif %}
+              {% if l.foto_referencia %}<br><small>Foto general de referencia</small>{% endif %}
+            </div>
+          </div>
+          {% else %}Sin detalle de productos{% endfor %}
+        </td>
         <td>Envío #{{ s.envio_id }}<br><small>Venta{% if s.ventas>1 %}s{% endif %}: {{ s.ordenes }}</small></td>
         <td>{{ s.fecha }}</td>
         <td>
-          {% if s.error %}<strong>Error de consulta</strong><br><small>{{ s.error }}</small>
+          {% if s.printed %}<strong>Impresa</strong>
+          {% elif s.generated %}<strong>PDF generado</strong>
+          {% elif s.error %}<strong>Error de consulta</strong><br><small>{{ s.error }}</small>
           {% elif not s.status %}<strong>Sin consultar</strong>
-          {% elif not s.fresh %}<strong>Actualizar estado</strong><br><small>{{ s.status.reason }}</small>
-          {% elif s.status.can_print %}<strong>{{ 'Reimprimir' if s.status.substatus=='printed' else 'Lista para imprimir' }}</strong>
+          {% elif not s.fresh %}<strong>Actualizar estado</strong>
+          {% elif s.status.can_print %}<strong>Lista para imprimir</strong>
           {% else %}<strong>Pendiente o no disponible</strong><br><small>{{ s.status.reason }}</small>
-            {% if s.status.substatus=='buffered' and s.status.buffering_date %}<br><small>Disponible desde: {{ s.status.buffering_date|fecha_etiqueta }}</small>{% endif %}
+            {% if s.status.substatus=='buffered' and s.status.buffering_date %}<br><small>Disponible desde {{ s.status.buffering_date|fecha_etiqueta }}</small>{% endif %}
           {% endif %}
         </td>
         <td>{{ s.status.handling_limit|fecha_etiqueta if s.status else 'Sin informar' }}</td>
+        <td>
+          <form method="post" action="{{ url_for('reportes.labels_print') }}" target="_blank" rel="noopener">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="desde" value="{{ desde }}"><input type="hidden" name="hasta" value="{{ hasta }}">
+            <input type="hidden" name="shipment_ids" value="{{ s.envio_id }}">
+            <button class="button dark small" {% if not s.status or not s.status.can_print or not s.fresh %}disabled{% endif %}>{{ 'Reimprimir etiqueta' if s.printed or s.generated else 'Imprimir etiqueta' }}</button>
+          </form>
+          {% if s.generated and not s.confirmed %}
+          <form method="post" action="{{ url_for('reportes.labels_confirm') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="desde" value="{{ desde }}"><input type="hidden" name="hasta" value="{{ hasta }}">
+            <input type="hidden" name="pagina" value="{{ page }}"><input type="hidden" name="shipment_id" value="{{ s.envio_id }}">
+            <input type="hidden" name="confirmada" value="1"><button class="button outline small">Marcar impresa</button>
+          </form>
+          {% elif s.confirmed %}
+          <form method="post" action="{{ url_for('reportes.labels_confirm') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="desde" value="{{ desde }}"><input type="hidden" name="hasta" value="{{ hasta }}">
+            <input type="hidden" name="pagina" value="{{ page }}"><input type="hidden" name="shipment_id" value="{{ s.envio_id }}">
+            <input type="hidden" name="confirmada" value="0"><button class="button outline small">Quitar marca local</button>
+          </form>
+          {% endif %}
+        </td>
       </tr>
-      {% else %}<tr><td colspan="5">No hay envíos vinculados en esta página para el período seleccionado.</td></tr>{% endfor %}
-      </tbody>
-    </table></div>
-    <div class="report-filter"><button class="button dark" {% if not shipments %}disabled{% endif %}>Abrir PDF seleccionado ↗</button></div>
-  </form>
-  <p class="field-hint">Puedes seleccionar hasta 50 envíos por PDF. Al abrirlo, usa la opción Imprimir del navegador. Comprueba que la impresora no recorte la etiqueta. Abrir el PDF puede marcar la etiqueta como impresa en Mercado Libre.</p>
-  <nav class="report-exports" aria-label="Páginas de etiquetas">
+    {% else %}<tr><td colspan="7">Sin envíos vinculados para este período.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  <p class="field-hint">El PDF se abre en otra pestaña. Después de imprimir físicamente puedes marcar la etiqueta como impresa. Mercado Libre también puede marcarla al generar el PDF. Recarga la vista después de abrirlo.</p>
+  <nav class="report-exports" aria-label="Páginas de pedidos">
     {% if page>1 %}<a class="button outline small" href="{{ url_for('reportes.labels_page',desde=desde,hasta=hasta,pagina=page-1) }}">← Anterior</a>{% endif %}
     <span>Página {{ page }}</span>
     {% if page*50<total or page*50<missing %}<a class="button outline small" href="{{ url_for('reportes.labels_page',desde=desde,hasta=hasta,pagina=page+1) }}">Siguiente →</a>{% endif %}
