@@ -36,3 +36,5 @@
   .admin-wrap:has(.pedidos-panel) { width:calc(100% - 24px); }
   .pedidos-stats { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
+
+.pedidos-grid { grid-template-columns: 1fr; }
