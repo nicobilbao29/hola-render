@@ -152,8 +152,9 @@ def create_app(test_config=None):
 
     @app.context_processor
     def context():
+        from pagos import payments_ready
         return {'config': settings(), 'csrf_token': csrf, 'wa_link': wa_link, 'is_admin': bool(session.get('admin')), 'photo_src': photo_src,
-                'payments_enabled': bool(os.environ.get('MERCADOPAGO_ACCESS_TOKEN', '').strip())}
+                'payments_enabled': payments_ready()}
 
     def photo_src(name):
         from mercadolibre import photo_url

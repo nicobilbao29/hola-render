@@ -10,8 +10,11 @@ En Render, abre el servicio actual del catálogo → **Environment** y agrega es
 |---|---|
 | `MERCADOPAGO_ACCESS_TOKEN` | Access Token de producción de la aplicación Mercado Pago |
 | `MERCADOPAGO_WEBHOOK_SECRET` | Clave secreta generada al configurar Webhooks |
+| `MERCADOPAGO_PUBLIC_URL` | URL HTTPS del catálogo, por ejemplo `https://www.yaproductos.cl` |
 
-Para ejecutar localmente, ponlas en el `.env` junto a `app.py`. La página puede mostrar el botón, pero el pago completo debe iniciarse desde el catálogo publicado en Render, porque Mercado Pago necesita volver a una URL HTTPS pública y enviar allí la notificación. No compartas el Access Token ni lo subas a GitHub.
+Si omites `MERCADOPAGO_PUBLIC_URL`, se usa `RENDER_EXTERNAL_URL` de Render cuando esté disponible. El botón aparece al configurar las tres opciones efectivas y cuando el producto tiene precio y stock.
+
+Para ejecutar localmente, ponlas en el `.env` junto a `app.py`. Para probar desde local, la URL pública configurada debe apuntar a un servidor accesible que tenga la misma orden. Para el flujo habitual inicia el pago desde Render, porque Mercado Pago necesita volver a una URL HTTPS pública y enviar allí la notificación. No compartas el Access Token ni lo subas a GitHub.
 
 ## 2. Configurar notificaciones de pago
 

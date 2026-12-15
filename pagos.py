@@ -3,8 +3,30 @@ import hashlib
 import hmac
 import os
 import re
+from decimal import Decimal, InvalidOperation
+from urllib.parse import urlsplit
 import requests
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
+
+
+def public_base_url():
+    """Usa una URL pública configurada, nunca el Host enviado por el navegador."""
+    raw = (os.environ.get('MERCADOPAGO_PUBLIC_URL') or os.environ.get('RENDER_EXTERNAL_URL') or '').strip().rstrip('/')
+    try:
+        url = urlsplit(raw)
+        if (url.scheme != 'https' or not url.hostname or url.username or url.password
+                or url.path or url.query or url.fragment or url.hostname in ('localhost', '127.0.0.1', '::1')):
+            return ''
+        _ = url.port
+    except ValueError:
+        return ''
+    return raw
+
+
+def payments_ready():
+    return bool(os.environ.get('MERCADOPAGO_ACCESS_TOKEN', '').strip()
+                and os.environ.get('MERCADOPAGO_WEBHOOK_SECRET', '').strip()
+                and public_base_url())
 
 
 def install(app, db, limiter):
@@ -55,10 +77,12 @@ def install(app, db, limiter):
             if order is None:
                 return False
             try:
-                amount = round(float(payment.get('transaction_amount', 0)))
-            except (TypeError, ValueError):
+                amount = Decimal(str(payment.get('transaction_amount', '')))
+                if not amount.is_finite():
+                    return False
+            except (InvalidOperation, TypeError, ValueError):
                 return False
-            if payment.get('currency_id') != 'CLP' or amount != int(order['monto']):
+            if payment.get('currency_id') != 'CLP' or amount != Decimal(order['monto']):
                 current_app.logger.warning('Notificación de Mercado Pago con importe o moneda distinta a la orden.')
                 return False
             status = {
@@ -77,13 +101,10 @@ def install(app, db, limiter):
     @limiter.limit('10 per minute')
     def pay(product_id):
         token = os.environ.get('MERCADOPAGO_ACCESS_TOKEN', '').strip()
-        if not token:
+        if not payments_ready():
             flash('El pago en línea aún no está configurado. Escríbenos por WhatsApp para coordinar.', 'error')
             return redirect(url_for('product', product_id=product_id))
-        host = request.host.rsplit(':', 1)[0].strip('[]').lower()
-        if host in {'localhost', '127.0.0.1', '::1'}:
-            flash('Para completar un pago, abre el catálogo publicado en Render; Mercado Pago necesita URLs públicas para volver y notificar el resultado.', 'error')
-            return redirect(url_for('product', product_id=product_id))
+        base = public_base_url()
         with db() as conn:
             product = conn.execute('SELECT * FROM catalogo_productos WHERE id=? AND activo=1', (product_id,)).fetchone()
         if product is None:
@@ -108,11 +129,11 @@ def install(app, db, limiter):
             'items': [{'id': str(product_id), 'title': product['nombre'][:250],
                        'quantity': 1, 'currency_id': 'CLP', 'unit_price': float(total)}],
             'external_reference': order_id,
-            'notification_url': url_for('payments.webhook', _external=True, _scheme='https'),
+            'notification_url': base + url_for('payments.webhook'),
             'back_urls': {
-                'success': url_for('payments.result', order_id=order_id, _external=True, _scheme='https'),
-                'pending': url_for('payments.result', order_id=order_id, _external=True, _scheme='https'),
-                'failure': url_for('payments.result', order_id=order_id, _external=True, _scheme='https'),
+                'success': base + url_for('payments.result', order_id=order_id),
+                'pending': base + url_for('payments.result', order_id=order_id),
+                'failure': base + url_for('payments.result', order_id=order_id),
             },
             'auto_return': 'approved',
             'statement_descriptor': 'YA PRODUCTOS',
@@ -143,7 +164,9 @@ def install(app, db, limiter):
         payment_id = request.args.get('data.id') or (body.get('data') or {}).get('id')
         if not verify_notification(str(payment_id or '')):
             return {'ok': False}, 401
-        sync_payment(payment_id)
+        if not sync_payment(payment_id):
+            # Mercado Pago reintentará ante un error de consulta o de conciliación.
+            return {'ok': False}, 503
         return {'ok': True}, 200
 
     @bp.get('/pago/resultado/<order_id>')
