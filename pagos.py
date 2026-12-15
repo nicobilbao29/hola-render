@@ -6,7 +6,8 @@ import re
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlsplit
 import requests
-from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, url_for
+from flask import (Blueprint, abort, current_app, flash, redirect, render_template,
+                   render_template_string, request, session, url_for)
 
 
 def public_base_url():
@@ -107,6 +108,49 @@ def install(app, db, limiter):
     @bp.post('/catalogo/producto/<int:product_id>/pagar')
     @limiter.limit('10 per minute')
     def pay(product_id):
+        return create_checkout(product_id)
+
+    @bp.route('/admin/pagos/prueba', methods=['GET', 'POST'])
+    @limiter.limit('10 per minute')
+    def test_checkout():
+        # app.py valida CSRF en todas las solicitudes POST.
+        if not session.get('admin'):
+            return redirect(url_for('login'))
+        if request.method == 'POST':
+            product_id = request.form.get('producto_id', type=int)
+            if not product_id or request.form.get('confirmar') != 'si':
+                abort(400)
+            return create_checkout(product_id, test_amount=1000)
+        with db() as conn:
+            products = conn.execute(
+                'SELECT id,nombre,precio FROM catalogo_productos '
+                'WHERE activo=1 AND stock>0 AND precio>0 ORDER BY nombre'
+            ).fetchall()
+        return render_template_string("""
+        {% extends 'base.html' %}
+        {% block content %}
+        <div class="wrap admin-wrap">
+          <h1>Prueba de pago real</h1>
+          <p>El cobro será de $1.000 CLP. El precio del catálogo y de Mercado Libre se mantienen.</p>
+          <form method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label for="producto">Producto existente</label>
+            <select id="producto" name="producto_id" required>
+              <option value="">Selecciona un producto</option>
+              {% for p in products %}
+              <option value="{{ p['id'] }}">{{ p['nombre'] }} · ${{ p['precio'] }}</option>
+              {% endfor %}
+            </select>
+            <p><label><input type="checkbox" name="confirmar" value="si" required>
+            Entiendo que es un cobro real de $1.000.</label></p>
+            <button class="button" type="submit">Ir a Mercado Pago</button>
+          </form>
+          <p><a href="{{ url_for('admin') }}">Volver a administración</a></p>
+        </div>
+        {% endblock %}
+        """, products=products)
+
+    def create_checkout(product_id, test_amount=None):
         token = os.environ.get('MERCADOPAGO_ACCESS_TOKEN', '').strip()
         if not payments_ready():
             flash('El pago en línea aún no está configurado. Escríbenos por WhatsApp para coordinar.', 'error')
@@ -121,19 +165,21 @@ def install(app, db, limiter):
             return redirect(url_for('product', product_id=product_id))
 
         order_id = os.urandom(16).hex()
-        total = int(product['precio'])
+        catalog_price = int(product['precio'])
+        total = test_amount if test_amount is not None else catalog_price
+        title = ('Prueba de pago: ' if test_amount is not None else '') + product['nombre']
         with db() as conn:
             # Se vuelve a validar el stock mientras se crea la orden.
             current = conn.execute('SELECT stock,precio,nombre,activo FROM catalogo_productos WHERE id=?', (product_id,)).fetchone()
-            if current is None or not current['activo'] or current['stock'] < 1 or current['precio'] != total:
+            if current is None or not current['activo'] or current['stock'] < 1 or current['precio'] != catalog_price:
                 flash('La disponibilidad o el precio cambió. Actualiza la página antes de pagar.', 'error')
                 return redirect(url_for('product', product_id=product_id))
             conn.execute('''INSERT INTO catalogo_pagos
                 (id,producto_id,producto_nombre,cantidad,monto) VALUES (?,?,?,?,?)''',
-                (order_id, product_id, current['nombre'], 1, total))
+                (order_id, product_id, title, 1, total))
 
         payload = {
-            'items': [{'id': str(product_id), 'title': product['nombre'][:250],
+            'items': [{'id': str(product_id), 'title': title[:250],
                        'quantity': 1, 'currency_id': 'CLP', 'unit_price': float(total)}],
             'external_reference': order_id,
             'notification_url': base + url_for('payments.webhook'),
