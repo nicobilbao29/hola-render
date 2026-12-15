@@ -1,9 +1,68 @@
-{% extends 'base.html' %}{% block title %}Estado del pago · {{ config.nombre }}{% endblock %}{% block content %}
-<section class="empty-state wrap"><span>✳</span>
-{% if order.estado == 'aprobado' %}<h1>Pago aprobado</h1><p>Mercado Pago confirmó el pago de {{ order.producto_nombre }}. Guarda este código para consultar tu compra: <strong>{{ order.id[:10]|upper }}</strong>.</p><p>El despacho se coordina por separado por WhatsApp.</p>
-{% elif order.estado == 'rechazado' %}<h1>Pago no completado</h1><p>Mercado Pago informó que el pago de {{ order.producto_nombre }} no fue aprobado. Puedes intentarlo nuevamente.</p>
-{% elif order.estado == 'reembolsado' %}<h1>Pago reembolsado</h1><p>Mercado Pago informó un reembolso para esta compra. Revisa los detalles en tu cuenta.</p>
-{% else %}<h1>Estamos confirmando tu pago</h1><p>El pago de {{ order.producto_nombre }} aparece como pendiente. El estado se actualiza cuando recibimos confirmación de Mercado Pago.</p>{% endif %}
-<p>Total del producto: <strong>{{ order.monto|clp }} CLP</strong> · Envío no incluido.</p>
-<a class="button dark" href="{{ url_for('catalog') }}">Volver al catálogo →</a>
-</section>{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Estado del pago · {{ config.nombre }}{% endblock %}
+{% block content %}
+{% set approved = order.estado == 'aprobado' %}
+{% set rejected = order.estado == 'rechazado' %}
+{% set refunded = order.estado == 'reembolsado' %}
+<style>
+  .payment-page{padding:clamp(30px,6vw,80px) 20px;display:flex;justify-content:center}
+  .payment-card{width:min(100%,580px);background:#fff;border:1px solid #e0e3da;border-radius:20px;box-shadow:0 12px 36px #27352a0d;overflow:hidden}
+  .payment-head{text-align:center;padding:32px 24px 22px}
+  .payment-icon{display:grid;place-items:center;width:62px;height:62px;border-radius:50%;margin:0 auto 16px;background:#e5f3e8;color:#237344}
+  .payment-icon.pending{background:#fff1d6;color:#875a13}
+  .payment-icon.other{background:#faeae5;color:#a14732}
+  .payment-icon svg{width:32px;height:32px}
+  .payment-status{display:inline-block;font-size:11px;font-weight:700;letter-spacing:1px;text-transform:uppercase;padding:4px 11px;border-radius:20px;background:#e5f3e8;color:#237344}
+  .payment-status.pending{background:#fff1d6;color:#875a13}
+  .payment-status.other{background:#faeae5;color:#a14732}
+  .payment-head h1{font:normal clamp(29px,5vw,40px)/1.16 Georgia,serif;letter-spacing:-1px;margin:12px 0 8px}
+  .payment-head p{margin:0;color:#5d665e;font-size:15px}
+  .payment-body{padding:0 24px 26px}
+  .payment-summary{border:1px solid #e0e3da;border-radius:12px;background:#f8f9f5;padding:18px}
+  .payment-summary h2{font:700 12px/1.4 Arial,sans-serif;letter-spacing:1px;text-transform:uppercase;color:#626d62;margin:0 0 14px}
+  .payment-row{display:flex;justify-content:space-between;gap:16px;align-items:baseline}
+  .payment-row + .payment-row{margin-top:12px;padding-top:12px;border-top:1px solid #dfe3d9}
+  .payment-row span{color:#616a61;font-size:13px;flex-shrink:0}
+  .payment-row strong{text-align:right;overflow-wrap:anywhere;font-size:15px}
+  .payment-total strong{font-size:21px;color:#293d30}
+  .payment-reference{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:16px 0;color:#626d62;font-size:13px}
+  .payment-reference code{background:#eff1ea;border:1px solid #dfe3d9;border-radius:6px;padding:4px 9px;color:#303d32;font-size:13px}
+  .payment-note{font-size:13px;color:#616a61;line-height:1.5;margin:14px 0 20px}
+  .payment-actions{display:grid;gap:10px}
+  .payment-actions .button{width:100%;border-radius:9px;font-size:14px;min-height:48px}
+  .payment-actions a:focus-visible{outline:3px solid #a54f36;outline-offset:3px}
+  @media(max-width:420px){.payment-page{padding:22px 12px}.payment-head{padding:24px 16px 18px}.payment-body{padding:0 15px 20px}.payment-summary{padding:13px}.payment-row{gap:10px}}
+</style>
+<section class="payment-page" aria-label="Estado del pago">
+  <div class="payment-card">
+    <div class="payment-head" role="status">
+      <div class="payment-icon {{ 'pending' if not approved and not rejected and not refunded else 'other' if rejected or refunded else '' }}" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          {% if approved %}<path d="m5 12 4 4L19 6"/>
+          {% elif rejected %}<path d="m6 6 12 12M18 6 6 18"/>
+          {% elif refunded %}<path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5"/>
+          {% else %}<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>{% endif %}
+        </svg>
+      </div>
+      <span class="payment-status {{ 'other' if rejected or refunded else 'pending' if not approved else '' }}">{{ 'Confirmado' if approved else 'No aprobado' if rejected else 'Reembolsado' if refunded else 'Pendiente' }}</span>
+      <h1>{{ 'Pago aprobado' if approved else 'Pago no completado' if rejected else 'Pago reembolsado' if refunded else 'Estamos confirmando tu pago' }}</h1>
+      <p>{{ 'Mercado Pago confirmó tu pago.' if approved else 'Revisa el estado de tu pago antes de intentarlo de nuevo.' if rejected else 'Mercado Pago informó un reembolso.' if refunded else 'Actualiza el estado para consultar la confirmación.' }}</p>
+    </div>
+    <div class="payment-body">
+      <div class="payment-summary">
+        <h2>Detalle de la compra</h2>
+        <div class="payment-row"><span>Producto</span><strong>{{ order.producto_nombre }}</strong></div>
+        <div class="payment-row"><span>Cantidad</span><strong>{{ order.cantidad }}</strong></div>
+        <div class="payment-row payment-total"><span>Total</span><strong>{{ order.monto|clp }} CLP</strong></div>
+      </div>
+      <div class="payment-reference"><span>Código de compra</span><code>{{ order.id[:10]|upper }}</code></div>
+      {% if approved %}<p class="payment-note">El envío se coordina por separado por WhatsApp. Guarda tu código de compra.</p>{% endif %}
+      <div class="payment-actions">
+        <a class="button dark" href="{{ url_for('catalog') }}">Volver al catálogo →</a>
+        {% if not approved and not rejected and not refunded %}<a class="button outline" href="{{ request.url }}">Actualizar estado</a>{% endif %}
+        {% if wa_link() %}<a class="button outline" href="{{ wa_link() }}" target="_blank" rel="noopener noreferrer">Consultar por WhatsApp ↗</a>{% endif %}
+      </div>
+    </div>
+  </div>
+</section>
+{% endblock %}
