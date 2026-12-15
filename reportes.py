@@ -388,7 +388,7 @@ def install(app,db,private,wa_link,limiter):
                 ship=row['envio_id']
                 marked=c.execute('SELECT 1 FROM estado WHERE clave=?',(f'etiqueta_confirmada:{seller}:{ship}',)).fetchone()
                 generated=c.execute('SELECT 1 FROM estado WHERE clave=?',(f'etiqueta_pdf:{seller}:{ship}',)).fetchone()
-                printed=bool(marked or (status and status.get('substatus')=='printed'))
+                printed=bool(marked or (status and (status.get('substatus')=='printed' or status.get('date_first_printed'))))
                 shipments.append({**dict(row),'status':status,'fresh':fresh,'error':failure['error'] if failure else '',
                   'printed':printed,'confirmed':bool(marked),'generated':bool(generated)})
             pending=c.execute("SELECT COUNT(*) FROM reportes_pendientes WHERE tipo IN ('etiqueta','vincular_envio','ficha_pedido','foto_pedido')").fetchone()[0]
@@ -398,14 +398,76 @@ def install(app,db,private,wa_link,limiter):
     @private
     def labels_page():
         start,end=period()
-        page=label_page_number(request.args.get('pagina'))
-        shipments,pending,total,missing=label_shipments(start,end,page)
-        lines=preparacion.order_lines(db,ml['state_db'],data,ml['get']('seller'),start,end,[s['envio_id'] for s in shipments])
+        first, pending, total, missing=label_shipments(start,end,1)
+        shipments=list(first)
+        for number in range(2,(total+49)//50+1):
+            rows,_,_,_=label_shipments(start,end,number)
+            shipments.extend(rows)
+
+        counts={'pendientes':0,'confirmar':0,'impresas':0,'finalizadas':0}
+        for s in shipments:
+            status=s.get('status') or {}
+            if s['printed']:
+                group='impresas'
+            elif status.get('status') in ('shipped','delivered','cancelled','not_delivered'):
+                group='finalizadas'
+            elif s['generated']:
+                group='confirmar'
+            else:
+                group='pendientes'
+            s['grupo']=group
+            counts[group]+=1
+
+        counts['todas']=len(shipments)
+        view=request.args.get('vista','pendientes')
+        if view not in counts:view='pendientes'
+        selected=[s for s in shipments if view=='todas' or s['grupo']==view]
+        pages=max(1,(len(selected)+99)//100)
+        page=min(label_page_number(request.args.get('pagina')),pages)
+        selected=selected[(page-1)*100:page*100]
+
+        lines=preparacion.order_lines(db,ml['state_db'],data,
+          ml['get']('seller'),start,end,[s['envio_id'] for s in selected])
         by_ship={}
-        for line in lines:by_ship.setdefault(line['envio_id'],[]).append(line)
-        for shipment in shipments:shipment['lineas']=by_ship.get(shipment['envio_id'],[])
-        return render_template('etiquetas.html',desde=start,hasta=end,today=datetime.now(ZONE).date().isoformat(),
-          shipments=shipments,pending=pending,total=total,missing=missing,page=page,connected=bool(ml['get']('seller')))
+        for line in lines:
+            by_ship.setdefault(line['envio_id'],[]).append(line)
+        for s in selected:
+            s['lineas']=by_ship.get(s['envio_id'],[])
+
+        return render_template('etiquetas.html',desde=start,hasta=end,
+          today=datetime.now(ZONE).date().isoformat(),shipments=selected,
+          pending=pending,total=total,missing=missing,page=page,pages=pages,
+          counts=counts,vista=view,connected=bool(ml['get']('seller')))
+
+    @bp.post('/admin/reportes/etiquetas/actualizar-todas')
+    @private
+    def labels_panel_refresh():
+        start=request.form.get('desde','')
+        end=request.form.get('hasta','')
+        try:
+            start=day(start)
+            end=day(end)
+            if start>end:raise ValueError('Revisa las fechas.')
+            seller=ml['get']('seller')
+            if not seller or not ml['get']('refresh'):
+                raise ValueError('Conecta Mercado Libre primero.')
+            with db() as c:
+                ships=c.execute("""SELECT DISTINCT envio_id FROM negocio_ventas
+                  WHERE seller_id=? AND estado='paid' AND fecha BETWEEN ? AND ?
+                  AND envio_id!='' LIMIT 5001""",(seller,start,end)).fetchall()
+                missing=c.execute("""SELECT id FROM negocio_ventas
+                  WHERE seller_id=? AND estado='paid' AND fecha BETWEEN ? AND ?
+                  AND envio_id='' LIMIT 50""",(seller,start,end)).fetchall()
+            if len(ships)>5000:
+                raise ValueError('Selecciona un período más pequeño.')
+            with StorageLock(data/'.mercadolibre_operation.lock').acquire(timeout=2):
+                with ml['state_db']() as c:
+                    for row in ships:queue('etiqueta',row['envio_id'],c)
+                    for row in missing:queue('vincular_envio',row['id'],c)
+            flash('Consulta solicitada. Recarga cuando termine la cola.','success')
+        except (ValueError,TimeoutError) as e:
+            flash(str(e),'error')
+        return redirect(url_for('reportes.labels_page',desde=start,hasta=end))
 
     @bp.post('/admin/reportes/etiquetas/preparar-fotos')
     @private
@@ -442,7 +504,7 @@ def install(app,db,private,wa_link,limiter):
                 try:status=json.loads(row['valor']) if row else {}
                 except (ValueError,TypeError):status={}
                 if not isinstance(status,dict):status={}
-                statuses[ship]=('Impresa' if marked or status.get('substatus')=='printed' else
+                statuses[ship]=('Impresa' if marked or status.get('substatus')=='printed' or status.get('date_first_printed') else
                   'PDF generado' if generated else 'Lista para imprimir' if status.get('can_print') else 'Pendiente o no disponible')
         content=preparacion.preparation_excel(lines,data,statuses)
         from excel_reportes import MIME
@@ -765,7 +827,7 @@ def install(app,db,private,wa_link,limiter):
         if not isinstance(lead,dict):lead={}
         buffering=shipment.get('buffering') or lead.get('buffering') or {}
         handling=lead.get('estimated_handling_limit') or {}
-        details={'id':ship,'mode':mode,'logistic_type':logistic_type,'status':status,'substatus':substatus,
+        details={'date_first_printed':shipment.get('date_first_printed'),'id':ship,'mode':mode,'logistic_type':logistic_type,'status':status,'substatus':substatus,
           'can_print':can_print,'reason':reason,'buffering_date':buffering.get('date') if isinstance(buffering,dict) else None,
           'handling_limit':handling.get('date') if isinstance(handling,dict) else None,
           'updated':datetime.now(timezone.utc).isoformat(timespec='seconds')}
