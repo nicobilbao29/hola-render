@@ -131,6 +131,24 @@ def install(app,db,private,wa_link,limiter):
         else:
             with ml['state_db']() as conn: put(conn)
 
+    def save_order_details(oid,order,seller):
+        stamp=local_sale_time(order.get('date_closed') or order.get('date_created'))
+        buyer=order.get('buyer') or {}
+        if not isinstance(buyer,dict):buyer={}
+        name=' '.join(str(buyer.get(k) or '').strip() for k in ('first_name','last_name')).strip()[:160]
+        with ml['state_db']() as c:
+            c.execute('INSERT OR REPLACE INTO estado VALUES (?,?)',
+              (f'venta_hora:{seller}:{oid}',stamp.isoformat(timespec='seconds')))
+            c.execute('INSERT OR REPLACE INTO estado VALUES (?,?)',(f'comprador_orden:{seller}:{oid}',name))
+
+    def refresh_order_details(oid):
+        if not re.fullmatch(r'[0-9]{1,25}',oid):raise ValueError('Venta no válida.')
+        seller=ml['get']('seller')
+        order=api_request('/orders/'+oid,ml['access_token']())
+        if str(order.get('id'))!=oid or str((order.get('seller') or {}).get('id'))!=seller:
+            raise ValueError('La venta no pertenece al vendedor conectado.')
+        save_order_details(oid,order,seller)
+
     def import_order(oid):
         order=api_request('/orders/'+oid,ml['access_token']())
         seller=ml['get']('seller')
@@ -177,16 +195,7 @@ def install(app,db,private,wa_link,limiter):
                 if app.extensions.get('publicaciones'):app.extensions['publicaciones']['record_order'](c,order)
                 if ship:
                     c.execute('INSERT OR IGNORE INTO negocio_envios VALUES (?,?,NULL,?)',(seller,ship,now))
-        # Guardar la hora de la venta informada por ML, sin confundirla con la sincronización.
-        with ml['state_db']() as c:
-            c.execute('INSERT OR REPLACE INTO estado VALUES (?,?)',
-              (f'venta_hora:{seller}:{oid}',sale_time.isoformat(timespec='seconds')))
-        buyer=order.get('buyer') or {}
-        if not isinstance(buyer,dict):buyer={}
-        buyer_name=' '.join(str(buyer.get(k) or '').strip() for k in ('first_name','last_name')).strip()[:160]
-        with ml['state_db']() as c:
-            c.execute('INSERT OR REPLACE INTO estado VALUES (?,?)',
-              (f'comprador_orden:{seller}:{oid}',buyer_name))
+        save_order_details(oid,order,seller)
         # La venta dispara una lectura del stock vigente, no un segundo descuento.
         ml['enqueue'](sorted({line[1] for line in parsed} | {line['item_id'] for line in previous.values()}))
         if ship:
@@ -234,11 +243,13 @@ def install(app,db,private,wa_link,limiter):
         sender_ids=[str(v) for v in (shipment.get('sender_id'),origin.get('sender_id') if isinstance(origin,dict) else None) if v is not None]
         if str(shipment.get('id'))!=ship or not sender_ids or any(v!=seller for v in sender_ids):
             raise ValueError('El envío no pertenece al vendedor conectado.')
-        address=shipment.get('receiver_address') or {}
+        destination=shipment.get('destination') or {}
+        if not isinstance(destination,dict):destination={}
+        address=destination.get('shipping_address') or shipment.get('receiver_address') or {}
         if not isinstance(address,dict):address={}
         state=address.get('state') or {}
         region=state.get('name') if isinstance(state,dict) else state
-        name=address.get('receiver_name') or ''
+        name=destination.get('receiver_name') or address.get('receiver_name') or ''
         # Solo se conservan nombre y región, sin domicilio ni teléfono.
         details={'nombre':str(name)[:160].strip(),'region':str(region or '')[:120].strip()}
         with ml['state_db']() as c:
@@ -281,7 +292,7 @@ def install(app,db,private,wa_link,limiter):
             job=c.execute('SELECT * FROM reportes_pendientes WHERE proximo<=? ORDER BY proximo,clave LIMIT 1',(time.time(),)).fetchone()
         if job:
             try:
-                handler={'venta':import_order,'envio':import_shipping,'facturacion':shipping_features['import_billing'],'primera_venta':publication_features['first_sale'],'etiqueta':refresh_label_status,'vincular_envio':link_order_shipment,'destinatario':import_recipient,
+                handler={'venta':import_order,'envio':import_shipping,'facturacion':shipping_features['import_billing'],'primera_venta':publication_features['first_sale'],'etiqueta':refresh_label_status,'vincular_envio':link_order_shipment,'destinatario':import_recipient,'datos_venta':refresh_order_details,
                   'ficha_pedido':lambda item:preparacion.refresh_item(item,ml['get']('seller'),ml['access_token'],ml['state_db'],queue,db),
                   'foto_pedido':lambda resource:preparacion.refresh_photo(resource,ml['get']('seller'),ml['state_db'],data)}.get(job['tipo'])
                 if not handler:raise ValueError('Tarea no compatible.')
@@ -452,7 +463,7 @@ def install(app,db,private,wa_link,limiter):
                 printed=bool(marked or (status and (status.get('substatus')=='printed' or status.get('date_first_printed'))))
                 shipments.append({**dict(row),'status':status,'fresh':fresh,'error':failure['error'] if failure else '',
                   'printed':printed,'confirmed':bool(marked),'generated':bool(generated)})
-            pending=c.execute("SELECT COUNT(*) FROM reportes_pendientes WHERE tipo IN ('etiqueta','vincular_envio','ficha_pedido','foto_pedido')").fetchone()[0]
+            pending=c.execute("SELECT COUNT(*) FROM reportes_pendientes WHERE tipo IN ('etiqueta','vincular_envio','ficha_pedido','foto_pedido','destinatario','datos_venta')").fetchone()[0]
         return shipments,pending,total,missing
 
     @bp.get('/admin/reportes/etiquetas')
@@ -541,6 +552,10 @@ def install(app,db,private,wa_link,limiter):
                     for row in ships:
                         queue('etiqueta',row['envio_id'],c)
                         queue('destinatario',row['envio_id'],c)
+                    with db() as sales_db:
+                        orders=sales_db.execute('''SELECT id FROM negocio_ventas WHERE seller_id=? AND estado='paid' AND fecha BETWEEN ? AND ? LIMIT 5001''',(seller,start,end)).fetchall()
+                    if len(orders)>5000:raise ValueError('Selecciona un período más pequeño.')
+                    for order in orders:queue('datos_venta',order['id'],c)
                     for row in missing:queue('vincular_envio',row['id'],c)
             flash('Consulta solicitada. Recarga cuando termine la cola.','success')
         except (ValueError,TimeoutError) as e:
