@@ -152,9 +152,10 @@ def create_app(test_config=None):
 
     @app.context_processor
     def context():
-        from pagos import payments_ready
+        from pagos import payments_ready, payment_checks
         return {'config': settings(), 'csrf_token': csrf, 'wa_link': wa_link, 'is_admin': bool(session.get('admin')), 'photo_src': photo_src,
-                'payments_enabled': payments_ready()}
+                'payments_enabled': payments_ready(),
+                'payment_checks': payment_checks() if session.get('admin') else {}}
 
     def photo_src(name):
         from mercadolibre import photo_url

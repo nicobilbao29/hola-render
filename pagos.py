@@ -23,10 +23,17 @@ def public_base_url():
     return raw
 
 
+def payment_checks():
+    # Solo se exponen indicadores booleanos al administrador.
+    return {
+        'token': bool(os.environ.get('MERCADOPAGO_ACCESS_TOKEN', '').strip()),
+        'webhook': bool(os.environ.get('MERCADOPAGO_WEBHOOK_SECRET', '').strip()),
+        'url': bool(public_base_url()),
+    }
+
+
 def payments_ready():
-    return bool(os.environ.get('MERCADOPAGO_ACCESS_TOKEN', '').strip()
-                and os.environ.get('MERCADOPAGO_WEBHOOK_SECRET', '').strip()
-                and public_base_url())
+    return all(payment_checks().values())
 
 
 def install(app, db, limiter):

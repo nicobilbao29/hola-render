@@ -1,1 +1,12 @@
-{% extends 'admin_base.html' %}{% block admin_title %}Mi negocio{% endblock %}{% block admin_content %}<form method="post" class="panel form-panel"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><h2>Dale tu identidad al catálogo</h2><label>Nombre que aparece en la página<input name="nombre" value="{{ values.get('nombre','') }}" maxlength="60" required></label><label>Texto de presentación<textarea name="descripcion" maxlength="220" rows="3">{{ values.get('descripcion','') }}</textarea></label><label>WhatsApp para recibir consultas<input name="whatsapp" type="tel" value="{{ values.get('whatsapp','') }}" placeholder="56912345678"></label><p class="field-hint">Incluye el código de país. Ejemplo de formato para Chile: 56912345678. Déjalo vacío para desactivar WhatsApp. El número será público para recibir consultas.</p><button class="button dark">Guardar configuración →</button></form>{% endblock %}
+{% extends 'admin_base.html' %}{% block admin_title %}Mi negocio{% endblock %}{% block admin_content %}
+<section class="panel form-panel" id="mercado-pago">
+  <h2>Pagos Mercado Pago</h2>
+  <p>Estado de configuración en este servidor.</p>
+  <ul>
+    <li>Access Token · <strong>{{ 'Configurado' if payment_checks.token else 'Falta MERCADOPAGO_ACCESS_TOKEN' }}</strong></li>
+    <li>Webhook · <strong>{{ 'Configurado' if payment_checks.webhook else 'Falta MERCADOPAGO_WEBHOOK_SECRET' }}</strong></li>
+    <li>URL pública HTTPS · <strong>{{ 'Configurada' if payment_checks.url else 'Revisar MERCADOPAGO_PUBLIC_URL' }}</strong></li>
+  </ul>
+  <p><strong>{{ 'Botón habilitado para productos con precio y stock.' if payments_enabled else 'Botón deshabilitado. Revisa los valores en Render → Environment.' }}</strong></p>
+  <p class="field-hint">Esta revisión indica si las variables están presentes. La validez de las credenciales se comprueba al iniciar un pago.</p>
+</section><form method="post" class="panel form-panel"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><h2>Dale tu identidad al catálogo</h2><label>Nombre que aparece en la página<input name="nombre" value="{{ values.get('nombre','') }}" maxlength="60" required></label><label>Texto de presentación<textarea name="descripcion" maxlength="220" rows="3">{{ values.get('descripcion','') }}</textarea></label><label>WhatsApp para recibir consultas<input name="whatsapp" type="tel" value="{{ values.get('whatsapp','') }}" placeholder="56912345678"></label><p class="field-hint">Incluye el código de país. Ejemplo de formato para Chile: 56912345678. Déjalo vacío para desactivar WhatsApp. El número será público para recibir consultas.</p><button class="button dark">Guardar configuración →</button></form>{% endblock %}
