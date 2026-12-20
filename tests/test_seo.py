@@ -39,9 +39,9 @@ class SeoTest(unittest.TestCase):
         self.assertIn('Disallow: /admin', text)
         self.assertIn('/sitemap.xml', text)
 
-    def test_admin_link_hidden_from_public_header(self):
+    def test_header_has_login_link(self):
         html = self.client.get('/catalogo').get_data(as_text=True)
-        self.assertNotIn('class="admin-link"', html)
+        self.assertIn('class="admin-link" href="/admin">Ingresar', html)
 
 
 if __name__ == '__main__':

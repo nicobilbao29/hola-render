@@ -2,20 +2,20 @@
 {% set og_image = absolute(slides[0].src) if slides else None %}
 {% block body_class %}page-catalog{% endblock %}
 {% block content %}
-<section class="hero wrap">
+<div class="hero-band"><section class="hero wrap">
   <div class="hero-copy">
-    <span class="eyebrow"><span class="little-line"></span> TU ESTILO, TU MOMENTO</span>
-    <h1>Encuentra eso<br>que te hace <em>brillar.</em></h1>
+    <span class="eyebrow">DISFRACES · VESTUARIO · JUGUETES</span>
+    <h1>Disfrázate, celebra<br>y <em>juega.</em></h1>
     <p>{{ config.descripcion }}</p>
-    <div class="hero-actions"><a class="button dark" href="#coleccion">Explorar catálogo <span>↗</span></a>{% if wa_link() %}<a class="hero-contact" href="{{ wa_link() }}" target="_blank" rel="noopener noreferrer">¿Te ayudamos a elegir? →</a>{% endif %}</div>
-    <div class="hero-note"><span class="note-symbol">✳</span><span>Fotos para mirar cada detalle.<br><strong>Contacto directo para resolver tus dudas.</strong></span></div>
+    <div class="hero-actions"><a class="button accent" href="#coleccion">Ver productos →</a>{% if wa_link() %}<a class="button ghost" href="{{ wa_link() }}" target="_blank" rel="noopener noreferrer">Escríbenos por WhatsApp</a>{% endif %}</div>
+    {% if categories %}<nav class="hero-cats" aria-label="Categorías">{% for c in categories[:6] %}<a href="{{ url_for('catalog',categoria=c.id) }}#coleccion">{{ c.nombre }}</a>{% endfor %}</nav>{% endif %}
   </div>
   <section class="hero-carousel" data-carousel data-autoplay="5000" aria-label="Inspiración de nuestra colección" aria-roledescription="carrusel">
     <div class="hero-carousel-frame" id="hero-slides">
       {% for slide in slides %}{% set label = slide.titulo %}
       <div class="carousel-slide" data-slide data-caption="{{ label }}" role="group" aria-roledescription="diapositiva" aria-label="{{ loop.index }} de {{ slides|length }}" {% if not loop.first %}hidden{% endif %}>
         <img src="{{ slide.src }}" alt="{{ label or 'Foto de nuestra colección' }}" {% if loop.first %}fetchpriority="high"{% else %}loading="lazy"{% endif %}>
-        {% if label %}<div class="hero-slide-caption"><span>INSPIRACIÓN DE ESTILO</span><p>{{ label }}</p></div>{% endif %}
+        {% if label %}<div class="hero-slide-caption"><span>DESTACADO</span><p>{{ label }}</p></div>{% endif %}
       </div>
       {% endfor %}
     </div>
@@ -25,7 +25,7 @@
     </div>
     {% endif %}<span class="sr-only" data-carousel-status aria-live="polite"></span>
   </section>
-</section>
+</section></div>
 <div class="benefits"><div class="wrap"><span><b>✓</b> Precios a la vista, sin sorpresas</span><span><b>✓</b> Te asesoramos con tallas y medidas</span><span><b>✓</b> {% if payments_enabled %}Paga en línea con Mercado Pago{% else %}Compra directa por WhatsApp{% endif %}</span></div></div>
 <section id="coleccion" class="collection wrap">
   <div class="section-heading"><div><p class="eyebrow">ENCUENTRA ALGO PARA TI</p><h2>Nuestro catálogo<span>.</span></h2></div><p>Explora, revisa los detalles<br>y elige cómo comprar.</p></div>
