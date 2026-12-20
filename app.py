@@ -172,7 +172,7 @@ def create_app(test_config=None):
     def categories(public=False):
         with db() as conn:
             if public:
-                return conn.execute('SELECT c.* FROM catalogo_categorias c WHERE EXISTS (SELECT 1 FROM catalogo_productos p WHERE p.categoria_id=c.id AND p.activo=1) ORDER BY c.nombre').fetchall()
+                return conn.execute('SELECT c.* FROM catalogo_categorias c WHERE EXISTS (SELECT 1 FROM catalogo_productos p WHERE p.categoria_id=c.id AND p.activo=1 AND p.stock>0) ORDER BY c.nombre').fetchall()
             return conn.execute('SELECT * FROM catalogo_categorias ORDER BY nombre').fetchall()
 
     def find_product(product_id, public=False):
@@ -195,13 +195,13 @@ def create_app(test_config=None):
         q = request.args.get('q', '').strip()[:100]
         category = request.args.get('categoria', '', type=str)
         sort = request.args.get('orden', 'novedades')
-        order = {'menor': 'p.precio ASC,p.id DESC', 'mayor': 'p.precio DESC,p.id DESC', 'novedades': 'p.destacado DESC,p.id DESC'}.get(sort, 'p.destacado DESC,p.id DESC')
+        order = 'p.stock>0 DESC,' + {'menor': 'p.precio ASC,p.id DESC', 'mayor': 'p.precio DESC,p.id DESC', 'novedades': 'p.destacado DESC,p.id DESC'}.get(sort, 'p.destacado DESC,p.id DESC')
         with db() as conn:
             products = conn.execute(f'''SELECT p.*, c.nombre categoria,
                 COALESCE((SELECT archivo FROM catalogo_fotos f WHERE f.producto_id=p.id ORDER BY orden,id LIMIT 1),(SELECT url FROM catalogo_ml_fotos f WHERE f.producto_id=p.id ORDER BY orden,id LIMIT 1)) foto,
                 ((SELECT COUNT(*) FROM catalogo_fotos f WHERE f.producto_id=p.id)+(SELECT COUNT(*) FROM catalogo_ml_fotos f WHERE f.producto_id=p.id)) fotos
                 FROM catalogo_productos p JOIN catalogo_categorias c ON c.id=p.categoria_id
-                WHERE p.activo=1 AND (p.nombre LIKE ? OR p.descripcion LIKE ?)
+                WHERE p.activo=1 AND p.stock>0 AND (p.nombre LIKE ? OR p.descripcion LIKE ?)
                 AND (?='' OR CAST(p.categoria_id AS TEXT)=?) ORDER BY {order}''', (f'%{q}%', f'%{q}%', category, category)).fetchall()
         with db() as conn:
             covers = conn.execute('SELECT * FROM catalogo_portadas WHERE activo=1 ORDER BY orden,id').fetchall()
@@ -216,7 +216,7 @@ def create_app(test_config=None):
         with db() as conn:
             related = conn.execute('''SELECT p.id,p.nombre,p.precio,p.stock,
                 COALESCE((SELECT archivo FROM catalogo_fotos f WHERE f.producto_id=p.id ORDER BY orden,id LIMIT 1),(SELECT url FROM catalogo_ml_fotos f WHERE f.producto_id=p.id ORDER BY orden,id LIMIT 1)) foto
-                FROM catalogo_productos p WHERE p.activo=1 AND p.categoria_id=? AND p.id<>?
+                FROM catalogo_productos p WHERE p.activo=1 AND p.stock>0 AND p.categoria_id=? AND p.id<>?
                 ORDER BY p.stock>0 DESC,p.destacado DESC,p.id DESC LIMIT 4''', (item['categoria_id'], product_id)).fetchall()
         return render_template('product.html', product=item, photos=photos, related=related)
 

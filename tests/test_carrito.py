@@ -38,7 +38,7 @@ class CartTest(Base):
         html = self.client.get('/catalogo').get_data(as_text=True)
         self.assertIn('data-phone="56912345678"', html)
         self.assertEqual(html.count('data-cart-add'), 1)
-        self.assertIn('Avísame cuando llegue', html)
+        self.assertNotIn('/catalogo/producto/2"', html)  # sin stock no se lista en el catálogo
         product = self.client.get('/catalogo/producto/1').get_data(as_text=True)
         self.assertIn('max="3"', product)
 

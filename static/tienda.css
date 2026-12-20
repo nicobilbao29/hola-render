@@ -261,3 +261,7 @@ body.cart-open{overflow:hidden}
 .share-fb{background:var(--ink)}
 .button.marketplace{background:#ffe600;color:#2d3277;border:0;font-weight:700}
 .button.marketplace:hover{background:#f5d800;color:#2d3277}
+/* Agotados: más discretos y al final del catálogo */
+.product-card.is-soldout .product-photo img{filter:grayscale(.7);opacity:.75}
+.badge.soldout-badge{background:#6b7280}
+.product-card.is-soldout .product-bottom strong{color:var(--muted)}
