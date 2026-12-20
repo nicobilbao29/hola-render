@@ -3,13 +3,15 @@
 {%- endmacro %}
 
 {% macro cart_drawer() -%}
-<div class="cart" data-cart data-phone="{{ config.whatsapp }}" hidden>
+<div class="cart" data-cart data-phone="{{ config.whatsapp }}" data-discount-min="{{ discount.min if payments_enabled else 0 }}" data-discount-rate="{{ discount.rate }}" hidden>
   <div class="cart-backdrop" data-cart-close></div>
   <aside class="cart-panel" role="dialog" aria-modal="true" aria-labelledby="cart-title" tabindex="-1">
     <header class="cart-head"><h2 id="cart-title">Tu carrito</h2><button type="button" class="cart-x" data-cart-close aria-label="Cerrar carrito">×</button></header>
     <p class="cart-empty" data-cart-empty>Tu carrito está vacío.<br><a href="{{ url_for('catalog') }}#coleccion" data-cart-close>Ver productos →</a></p>
     <ul class="cart-items" data-cart-items></ul>
     <footer class="cart-foot" data-cart-footer hidden>
+      {% if payments_enabled %}<p class="cart-promo" data-cart-promo></p>
+      <div class="cart-line" data-cart-discount-row hidden><span>Descuento compra directa ({{ discount.rate }}%)</span><strong data-cart-discount></strong></div>{% endif %}
       <div class="cart-total"><span>Total</span><strong data-cart-total>$0</strong></div>
       {% if payments_enabled %}
       <form method="post" action="{{ url_for('payments.pay_cart') }}" class="cart-form" data-cart-checkout>

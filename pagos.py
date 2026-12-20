@@ -40,6 +40,12 @@ def payments_ready():
 
 
 TEST_CART_AMOUNT = 100  # Cobro total de una compra de prueba hecha por el administrador.
+DISCOUNT_MIN = 25000     # Compra directa desde este monto...
+DISCOUNT_RATE = 10       # ...recibe este % de descuento.
+
+
+def cart_discount(subtotal):
+    return subtotal * DISCOUNT_RATE // 100 if subtotal >= DISCOUNT_MIN else 0
 
 
 def install(app, db, limiter):
@@ -62,7 +68,7 @@ def install(app, db, limiter):
             producto_id INTEGER NOT NULL, nombre TEXT NOT NULL,
             cantidad INTEGER NOT NULL CHECK(cantidad > 0), precio INTEGER NOT NULL CHECK(precio > 0))''')
         columns = {r[1] for r in conn.execute('PRAGMA table_info(catalogo_pagos)')}
-        for column, kind in (('cliente_nombre', "TEXT NOT NULL DEFAULT ''"), ('cliente_comuna', "TEXT NOT NULL DEFAULT ''"), ('notificado', 'INTEGER NOT NULL DEFAULT 0')):
+        for column, kind in (('cliente_nombre', "TEXT NOT NULL DEFAULT ''"), ('cliente_comuna', "TEXT NOT NULL DEFAULT ''"), ('notificado', 'INTEGER NOT NULL DEFAULT 0'), ('descuento', 'INTEGER NOT NULL DEFAULT 0')):
             if column not in columns:
                 conn.execute(f'ALTER TABLE catalogo_pagos ADD COLUMN {column} {kind}')
 
@@ -274,15 +280,19 @@ def install(app, db, limiter):
                     if p is None or p['precio'] < 1 or p['stock'] < qty:
                         raise ValueError(f"{p['nombre'] if p else 'Un producto'} ya no tiene stock suficiente. Revisa tu carrito.")
                     lines.append((pid, p['nombre'], qty, p['precio']))
-                total = sum(q * price for _, _, q, price in lines)
+                subtotal = sum(q * price for _, _, q, price in lines)
+                discount = cart_discount(subtotal)
+                total = subtotal - discount
                 count = sum(q for _, _, q, _ in lines)
                 title = lines[0][1] if len(lines) == 1 else f'Carrito: {count} productos'
+                if discount:
+                    title += f' ({DISCOUNT_RATE}% dcto. compra directa)'
                 test = bool(session.get('admin')) and request.form.get('prueba') == 'si'
                 if test:
                     total, title = TEST_CART_AMOUNT, 'Prueba de pago: ' + title
                 conn.execute(
-                    'INSERT INTO catalogo_pagos (id,producto_id,producto_nombre,cantidad,monto,cliente_nombre,cliente_comuna) VALUES (?,?,?,?,?,?,?)',
-                    (order_id, lines[0][0], title, count, total, name, comuna))
+                    'INSERT INTO catalogo_pagos (id,producto_id,producto_nombre,cantidad,monto,cliente_nombre,cliente_comuna,descuento) VALUES (?,?,?,?,?,?,?,?)',
+                    (order_id, lines[0][0], title, count, total, name, comuna, discount))
                 conn.executemany('INSERT INTO catalogo_pago_items VALUES (?,?,?,?,?)',
                                  [(order_id, pid, nombre, qty, price) for pid, nombre, qty, price in lines])
         except ValueError as error:
@@ -290,8 +300,9 @@ def install(app, db, limiter):
             return redirect(back)
         mp_items = [{'id': str(pid), 'title': nombre[:250], 'quantity': qty, 'currency_id': 'CLP', 'unit_price': float(price)}
                     for pid, nombre, qty, price in lines]
-        if test:
-            mp_items = [{'id': 'prueba', 'title': title[:250], 'quantity': 1, 'currency_id': 'CLP', 'unit_price': float(total)}]
+        if test or discount:
+            # Mercado Pago no admite líneas negativas: el descuento va como un único ítem por el total.
+            mp_items = [{'id': 'prueba' if test else 'carrito', 'title': title[:250], 'quantity': 1, 'currency_id': 'CLP', 'unit_price': float(total)}]
         return send_preference(order_id, mp_items, back)
 
     @bp.post('/mercadopago/notificaciones')
@@ -318,5 +329,9 @@ def install(app, db, limiter):
         if order is None:
             abort(404)
         return render_template('payment_result.html', order=order, items=items)
+
+    @app.context_processor
+    def discount_context():
+        return {'discount': {'min': DISCOUNT_MIN, 'rate': DISCOUNT_RATE}}
 
     app.register_blueprint(bp)

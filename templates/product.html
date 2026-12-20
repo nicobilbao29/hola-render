@@ -35,7 +35,7 @@
     {% set can_cart = (wa or payments_enabled) and product.stock and product.precio>0 %}
     {% if can_cart %}<div class="cart-add-row"><label class="qty-field"><span class="sr-only">Cantidad</span><input type="number" min="1" max="{{ product.stock }}" value="1" data-cart-qty inputmode="numeric"></label>{{ cart_button(product, photos[0].archivo if photos else None) }}</div>{% endif %}
     {% if wa %}<a class="button {{ 'wa-outline' if can_cart else 'wa' }}" href="{{ url_for('reportes.outbound',product_id=product.id,channel='wa') }}" target="_blank" rel="noopener noreferrer">{{ 'Consultar por WhatsApp' if product.stock else 'Avísame cuando llegue' }} ↗</a>{% endif %}
-    {% if can_cart and payments_enabled %}<span class="field-hint">Paga con Mercado Pago desde el carrito. El envío se coordina después del pago.</span>{% endif %}
+    {% if can_cart and payments_enabled %}<p class="promo-note">Compra directa y obtén <strong>{{ discount.rate }}% de descuento</strong> en compras desde {{ discount.min|clp }}.</p>{% endif %}
     {% if product.enlace_ml %}<a class="button marketplace" href="{{ url_for('reportes.outbound',product_id=product.id,channel='ml') }}" target="_blank" rel="noopener noreferrer">{{ 'Comprar en Mercado Libre' if product.stock else 'Ver en Mercado Libre' }} ↗</a>{% endif %}
     {% if not wa and not product.enlace_ml and not payments_enabled %}<p>Pronto tendremos un canal de contacto disponible.</p>{% endif %}
   </div>

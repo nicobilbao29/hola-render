@@ -70,9 +70,16 @@ class CartCheckoutTest(Base):
             response = self.checkout([{'id': 1, 'qty': 2, 'precio': 1}])
         self.assertEqual(response.status_code, 303)
         items = post.call_args.kwargs['json']['items']
-        self.assertEqual((items[0]['quantity'], items[0]['unit_price']), (2, 14990.0))
+        # 2 x 14.990 = 29.980 >= 25.000 -> 10% de descuento (2.998).
+        self.assertEqual((items[0]['quantity'], items[0]['unit_price']), (1, 26982.0))
         with sqlite3.connect(self.app.config['DATABASE']) as conn:
-            self.assertEqual(conn.execute('SELECT monto,cliente_nombre FROM catalogo_pagos').fetchone(), (29980, 'Ana'))
+            self.assertEqual(conn.execute('SELECT monto,descuento,cliente_nombre FROM catalogo_pagos').fetchone(), (26982, 2998, 'Ana'))
+
+    def test_no_discount_below_minimum(self):
+        with patch('pagos.requests.post', return_value=self.mp_response()) as post:
+            self.checkout([{'id': 1, 'qty': 1}])
+        items = post.call_args.kwargs['json']['items']
+        self.assertEqual((items[0]['quantity'], items[0]['unit_price']), (1, 14990.0))
 
     def test_admin_test_payment_charges_100(self):
         with self.client.session_transaction() as session:

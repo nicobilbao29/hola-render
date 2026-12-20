@@ -21,6 +21,8 @@ def sale_message(order, items, payer=None):
         lines.append(f"Comuna: {order['cliente_comuna']}")
     if (payer or {}).get('email'):
         lines.append(f"Email: {payer['email']}")
+    if order['descuento']:
+        lines.append(f"Descuento compra directa: -${order['descuento']:,}".replace(',', '.'))
     lines.append(f"Código: {order['id'][:10].upper()}")
     return '\n'.join(lines)
 

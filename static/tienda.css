@@ -265,3 +265,10 @@ body.cart-open{overflow:hidden}
 .product-card.is-soldout .product-photo img{filter:grayscale(.7);opacity:.75}
 .badge.soldout-badge{background:#6b7280}
 .product-card.is-soldout .product-bottom strong{color:var(--muted)}
+/* Descuento compra directa */
+.cart-promo{margin:0;padding:9px 12px;border-radius:10px;background:var(--soft);font-size:13px;font-weight:600;color:var(--ink)}
+.cart-promo.ok{background:#e7f6ec;color:var(--wa-dark)}
+.cart-line{display:flex;justify-content:space-between;font-size:14px;color:var(--wa-dark)}
+.cart-line[hidden]{display:none}
+.promo-note{margin:4px 0 0;padding:12px 14px;border-radius:12px;background:#fdecee;color:var(--ink);font-size:14px}
+.promo-note strong{color:var(--accent)}

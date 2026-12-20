@@ -13,6 +13,12 @@
   const footer = root.querySelector('[data-cart-footer]');
   const counters = document.querySelectorAll('[data-cart-count]');
   const clp = n => '$' + Number(n).toLocaleString('es-CL');
+  // Mismo cálculo que el servidor (pagos.cart_discount); el servidor manda al cobrar.
+  const discountMin = Number(root.dataset.discountMin) || 0;
+  const discountRate = Number(root.dataset.discountRate) || 0;
+  const discountOf = sub => discountMin && sub >= discountMin ? Math.floor(sub * discountRate / 100) : 0;
+  const promo = root.querySelector('[data-cart-promo]');
+  const discountRow = root.querySelector('[data-cart-discount-row]');
 
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
   const save = items => { try { localStorage.setItem(KEY, JSON.stringify(items)); } catch {} render(); };
@@ -29,7 +35,16 @@
     counters.forEach(c => { c.textContent = count; c.hidden = count === 0; });
     empty.hidden = items.length > 0;
     footer.hidden = items.length === 0;
-    totalEl.textContent = clp(total);
+    const discount = discountOf(total);
+    totalEl.textContent = clp(total - discount);
+    if (discountRow) {
+      discountRow.hidden = !discount;
+      root.querySelector('[data-cart-discount]').textContent = '-' + clp(discount);
+    }
+    if (promo) {
+      promo.textContent = discount ? `¡Tienes ${discountRate}% de descuento por compra directa!` : `Te faltan ${clp(discountMin - total)} para obtener ${discountRate}% de descuento.`;
+      promo.classList.toggle('ok', !!discount);
+    }
     list.replaceChildren(...items.map(i => {
       const li = document.createElement('li');
       li.className = 'cart-item';
