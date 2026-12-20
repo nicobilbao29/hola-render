@@ -51,11 +51,11 @@ class TrackingError(Exception):
 
 
 def configured():
-    return all(os.environ.get(k, '').strip() for k in ('TRACKING_EMAIL', 'TRACKING_PASSWORD', 'TRACKING_CUSTOMER_ID'))
+    return all(env(k) for k in ('TRACKING_EMAIL', 'TRACKING_PASSWORD', 'TRACKING_CUSTOMER_ID'))
 
 
 def customer_id():
-    return int(os.environ['TRACKING_CUSTOMER_ID'])
+    return int(env('TRACKING_CUSTOMER_ID'))
 
 
 def seller_code(order):
@@ -85,14 +85,21 @@ def api(method, path, token=None, **kwargs):
         raise TrackingError('No hubo conexión con TrackingTech.') from None
 
 
+def env(name):
+    # Tolera comillas o espacios pegados por error en Render.
+    return os.environ.get(name, '').strip().strip('"\'').strip()
+
+
 def login():
-    response = api('POST', '/login', json={'email': os.environ['TRACKING_EMAIL'], 'password': os.environ['TRACKING_PASSWORD']})
+    response = api('POST', '/login', json={'email': env('TRACKING_EMAIL'), 'password': env('TRACKING_PASSWORD')})
     try:
         token = response.json().get('token') if response.ok else None
     except (ValueError, AttributeError):
         token = None
     if not token:
-        raise TrackingError('TrackingTech rechazó el inicio de sesión. Revisa TRACKING_EMAIL y TRACKING_PASSWORD.')
+        detail = 'credenciales incorrectas' if response.status_code in (401, 422) else error_message(response)
+        raise TrackingError(f'TrackingTech rechazó el inicio de sesión ({response.status_code}: {detail}). '
+                            'Revisa TRACKING_EMAIL y TRACKING_PASSWORD en Render, sin comillas.')
     return token
 
 
