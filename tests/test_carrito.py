@@ -58,6 +58,13 @@ class CartCheckoutTest(Base):
         response.json.return_value = {'id': 'pref', 'init_point': 'https://www.mercadopago.cl/checkout'}
         return response
 
+    def test_mercadolibre_button_stays_next_to_cart(self):
+        with sqlite3.connect(self.app.config['DATABASE']) as conn:
+            conn.execute("UPDATE catalogo_productos SET enlace_ml='https://articulo.mercadolibre.cl/MLC-1' WHERE id=1")
+        html = self.client.get('/catalogo').get_data(as_text=True)
+        self.assertIn('data-cart-add', html)
+        self.assertIn('Comprar en Mercado Libre', html)
+
     def test_cart_total_comes_from_database(self):
         with patch('pagos.requests.post', return_value=self.mp_response()) as post:
             response = self.checkout([{'id': 1, 'qty': 2, 'precio': 1}])

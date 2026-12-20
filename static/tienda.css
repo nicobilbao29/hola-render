@@ -155,7 +155,8 @@ em{font-style:normal;color:var(--accent)}
   .product-card h3{font-size:14px}
   .product-bottom strong{font-size:18px}
   .product-bottom>a{display:none}
-  .card-purchase .button{font-size:12px;min-height:42px;padding-inline:6px;white-space:nowrap}
+  .card-purchase .button{font-size:12px;min-height:42px;padding-inline:6px;white-space:nowrap;min-width:0}
+  .card-purchase .button.marketplace{white-space:normal;line-height:1.2;font-size:11px}
   .how-to-grid{grid-template-columns:1fr}
   .contact-strip{border-radius:20px;padding:32px 24px}
   .product-info h1{font-size:28px}
@@ -229,3 +230,34 @@ body.cart-open{overflow:hidden}
 .cart-alt{border:0;background:none;color:var(--wa);font-weight:600;font-size:13px;text-decoration:underline;text-underline-offset:3px;padding:4px}
 .cart-foot .cart-test{display:flex;gap:8px;align-items:flex-start;font-weight:500;background:#fff6db;border:1px solid #f3d58a;border-radius:10px;padding:10px 12px}
 .cart-test input{margin-top:3px;accent-color:var(--accent)}
+.card-purchase{display:grid;gap:8px}
+
+/* Paleta sobria: azul marino + un solo acento rojo. Va al final para sobrescribir lo anterior. */
+:root{--sun:#e63946}
+.topline{background:var(--ink)}
+.brand-dot{color:var(--accent)}
+.hero h1 em{color:#ff6b74}
+.hero .eyebrow{color:#aab4cc}
+.hero-cats a:hover{background:#fff;color:var(--ink);border-color:#fff}
+.hero-slide-caption span{color:#c9d0e0}
+.hero .carousel-dot.active::before{background:#fff}
+.benefits{background:var(--soft);border-block:1px solid var(--line)}
+.benefits b{color:var(--accent)}
+.section-heading h2 span{color:var(--accent)}
+.contact-strip{background:var(--ink)}
+.contact-strip .eyebrow{color:#aab4cc}
+.contact-strip em{color:#ff6b74}
+.contact-strip>div>p:not(.eyebrow),.contact-strip .contact-number{color:#c9d0e0}
+.button.light{color:var(--ink)}
+.button.accent{background:var(--ink)}
+.button.accent:hover{background:#0b1426}
+.hero .button.accent{background:var(--accent)}
+.hero .button.accent:hover{background:var(--accent-dark)}
+.cart-foot .button.accent{background:var(--accent)}
+.button.marketplace{background:#fff;color:var(--ink);border:2px solid #f5d800}
+.button.marketplace:hover{background:#fffbe0;color:var(--ink)}
+.product-bottom strong,.detail-price,.related-card strong,.buy-bar strong{color:var(--ink)}
+.cart-total strong,.cart-item-info strong{color:var(--ink)}
+.share-fb{background:var(--ink)}
+.button.marketplace{background:#ffe600;color:#2d3277;border:0;font-weight:700}
+.button.marketplace:hover{background:#f5d800;color:#2d3277}
