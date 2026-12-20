@@ -1,0 +1,84 @@
+/* Tienda pública: ajustes de conversión sobre style.css. */
+:root{--wa:#1d8f52;--wa-dark:#15703f;--warn:#b5651d}
+
+/* Botón principal de venta */
+.button.wa{background:var(--wa);color:#fff;border-color:var(--wa)}
+.button.wa:hover{background:var(--wa-dark);color:#fff}
+.nav-wa{color:var(--wa);font-weight:600}
+.footer-admin{color:var(--muted);text-decoration:underline;text-underline-offset:3px;margin-left:8px}
+
+/* Encabezado: marca en una línea */
+.brand{white-space:nowrap;overflow-wrap:normal}
+
+/* Franja de confianza */
+.benefits b{color:var(--wa);font-weight:700}
+
+/* Tarjetas de producto */
+.product-photo{background:#fff}
+.product-photo>img{padding:8px}
+.product-card h3{font-size:19px;min-height:2.6em;margin:8px 0 10px}
+.product-bottom strong{font-size:20px;font-weight:700}
+.availability.low{color:var(--warn);font-weight:600}
+.badge{background:var(--accent);color:#fff;font-weight:600}
+.product-card:hover{box-shadow:0 12px 30px #28302a14;transform:translateY(-2px)}
+.product-card{transition:box-shadow .2s,transform .2s}
+
+/* Ficha de producto */
+.breadcrumb{display:flex;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--muted);margin:10px 0 25px}
+.breadcrumb a:hover{color:var(--accent)}
+.breadcrumb [aria-current]{color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60ch}
+.gallery-main{background:#fff}
+.product-info h1{font-size:40px;margin:14px 0 10px}
+.detail-price{font-size:34px;font-weight:700;margin:10px 0 6px}
+.product-info .availability{font-size:13px}
+.detail-actions{margin-top:22px}
+.detail-actions .button{min-height:54px;font-size:14px}
+.trust-list{list-style:none;padding:0;margin:22px 0 0;display:grid;gap:9px;font-size:13px;color:#4c5449}
+.trust-list li{display:flex;gap:10px;align-items:flex-start}
+.trust-list li::before{content:'✓';color:var(--wa);font-weight:700}
+.description h2{font:20px Georgia,serif;margin:0 0 10px;color:var(--ink)}
+
+/* Relacionados */
+.related{padding:60px 0 10px}
+.related .section-heading h2{font-size:34px}
+.related-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
+.related-card{display:flex;flex-direction:column;gap:6px;min-width:0}
+.related-photo{aspect-ratio:4/5;background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.related-photo img{width:100%;height:100%;object-fit:contain;padding:8px;transition:transform .3s}
+.related-card:hover img{transform:scale(1.04)}
+.related-card h3{font:16px/1.3 Georgia,serif;margin:8px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.related-card strong{font-size:15px}
+.soldout-tag{color:#946a5d;font-size:11px}
+
+/* WhatsApp flotante */
+.wa-float{position:fixed;right:20px;bottom:20px;z-index:50;display:flex;align-items:center;gap:10px;background:var(--wa);color:#fff;padding:12px 18px 12px 14px;border-radius:40px;box-shadow:0 10px 25px #0f3a2240;font-size:13px;font-weight:600}
+.wa-float:hover{background:var(--wa-dark);color:#fff}
+
+/* Barra de compra fija en celular */
+.buy-bar{display:none}
+
+@media(max-width:680px){
+  .brand{font-size:24px}
+  .site-header nav a[href$="#como-comprar"]{display:none}
+  .site-header nav{flex-wrap:nowrap;gap:14px;font-size:12px}
+  .hero h1{font-size:42px}
+  .product-card-content{padding:12px 12px 14px}
+  .product-card h3{font-size:16px}
+  .product-bottom strong{font-size:17px}
+  .product-bottom>a{display:none}
+  .card-purchase .button{font-size:11px;min-height:42px}
+  .product-info h1{font-size:30px}
+  .detail-price{font-size:28px}
+  .breadcrumb [aria-current]{max-width:22ch}
+  .related-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  .related .section-heading h2{font-size:28px}
+  .wa-float span{display:none}
+  .wa-float{padding:14px;right:16px;bottom:16px}
+  .page-product .buy-bar{display:flex;position:fixed;inset:auto 0 0;z-index:50;align-items:center;justify-content:space-between;gap:12px;padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:var(--paper);border-top:1px solid var(--line);box-shadow:0 -6px 20px #28302a12}
+  .buy-bar>div{display:flex;flex-direction:column;min-width:0}
+  .buy-bar strong{font-size:18px}
+  .buy-bar span{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .buy-bar .button{flex-shrink:0;min-height:46px}
+  .page-product .site-footer{padding-bottom:90px}
+}
+@media(prefers-reduced-motion:reduce){.product-card:hover{transform:none}}

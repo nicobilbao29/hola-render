@@ -213,7 +213,12 @@ def create_app(test_config=None):
     @app.get('/catalogo/producto/<int:product_id>')
     def product(product_id):
         item, photos = find_product(product_id, public=True)
-        return render_template('product.html', product=item, photos=photos)
+        with db() as conn:
+            related = conn.execute('''SELECT p.id,p.nombre,p.precio,p.stock,
+                COALESCE((SELECT archivo FROM catalogo_fotos f WHERE f.producto_id=p.id ORDER BY orden,id LIMIT 1),(SELECT url FROM catalogo_ml_fotos f WHERE f.producto_id=p.id ORDER BY orden,id LIMIT 1)) foto
+                FROM catalogo_productos p WHERE p.activo=1 AND p.categoria_id=? AND p.id<>?
+                ORDER BY p.stock>0 DESC,p.destacado DESC,p.id DESC LIMIT 4''', (item['categoria_id'], product_id)).fetchall()
+        return render_template('product.html', product=item, photos=photos, related=related)
 
     @app.get('/fotos/<name>')
     def photo(name):
@@ -568,6 +573,8 @@ def create_app(test_config=None):
     install_inventory(app, db, private)
     from pagos import install as install_payments
     install_payments(app, db, limiter)
+    from seo import install as install_seo
+    install_seo(app, db)
     return app
 
 
