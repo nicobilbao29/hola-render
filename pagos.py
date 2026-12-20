@@ -1,6 +1,7 @@
 """Checkout Pro para ventas directas del catálogo con confirmación del servidor."""
 import hashlib
 import hmac
+import json
 import os
 import re
 from decimal import Decimal, InvalidOperation
@@ -8,6 +9,7 @@ from urllib.parse import urlsplit
 import requests
 from flask import (Blueprint, abort, current_app, flash, redirect, render_template,
                    render_template_string, request, session, url_for)
+from notificaciones import notify_sale, sale_message
 
 
 def public_base_url():
@@ -52,6 +54,14 @@ def install(app, db, limiter):
             fecha_creacion TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             fecha_actualizacion TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )''')
+        conn.execute('''CREATE TABLE IF NOT EXISTS catalogo_pago_items (
+            pago_id TEXT NOT NULL REFERENCES catalogo_pagos(id) ON DELETE CASCADE,
+            producto_id INTEGER NOT NULL, nombre TEXT NOT NULL,
+            cantidad INTEGER NOT NULL CHECK(cantidad > 0), precio INTEGER NOT NULL CHECK(precio > 0))''')
+        columns = {r[1] for r in conn.execute('PRAGMA table_info(catalogo_pagos)')}
+        for column, kind in (('cliente_nombre', "TEXT NOT NULL DEFAULT ''"), ('cliente_comuna', "TEXT NOT NULL DEFAULT ''"), ('notificado', 'INTEGER NOT NULL DEFAULT 0')):
+            if column not in columns:
+                conn.execute(f'ALTER TABLE catalogo_pagos ADD COLUMN {column} {kind}')
 
     def verify_notification(payment_id):
         secret = os.environ.get('MERCADOPAGO_WEBHOOK_SECRET', '').strip()
@@ -103,7 +113,20 @@ def install(app, db, limiter):
             conn.execute('''UPDATE catalogo_pagos SET estado=?,mp_pago_id=?,
                 fecha_actualizacion=CURRENT_TIMESTAMP WHERE id=?''',
                 (status, str(payment_id), order_id))
+            # Un solo aviso por orden, aunque lleguen webhook y retorno a la vez.
+            first = status == 'aprobado' and conn.execute(
+                'UPDATE catalogo_pagos SET notificado=1 WHERE id=? AND notificado=0', (order_id,)).rowcount
+            if first:
+                order = conn.execute('SELECT * FROM catalogo_pagos WHERE id=?', (order_id,)).fetchone()
+                items = order_items(conn, order)
+        if first:
+            notify_sale(sale_message(order, items, payment.get('payer')))
         return True
+
+    def order_items(conn, order):
+        rows = conn.execute('SELECT * FROM catalogo_pago_items WHERE pago_id=?', (order['id'],)).fetchall()
+        return rows or [{'producto_id': order['producto_id'], 'nombre': order['producto_nombre'],
+                         'cantidad': order['cantidad'], 'precio': order['monto']}]
 
     @bp.post('/catalogo/producto/<int:product_id>/pagar')
     @limiter.limit('10 per minute')
@@ -151,11 +174,9 @@ def install(app, db, limiter):
         """, products=products)
 
     def create_checkout(product_id, test_amount=None):
-        token = os.environ.get('MERCADOPAGO_ACCESS_TOKEN', '').strip()
         if not payments_ready():
             flash('El pago en línea aún no está configurado. Escríbenos por WhatsApp para coordinar.', 'error')
             return redirect(url_for('product', product_id=product_id))
-        base = public_base_url()
         with db() as conn:
             product = conn.execute('SELECT * FROM catalogo_productos WHERE id=? AND activo=1', (product_id,)).fetchone()
         if product is None:
@@ -178,16 +199,18 @@ def install(app, db, limiter):
                 (id,producto_id,producto_nombre,cantidad,monto) VALUES (?,?,?,?,?)''',
                 (order_id, product_id, title, 1, total))
 
+        mp_items = [{'id': str(product_id), 'title': title[:250], 'quantity': 1, 'currency_id': 'CLP', 'unit_price': float(total)}]
+        return send_preference(order_id, mp_items, url_for('product', product_id=product_id))
+
+    def send_preference(order_id, mp_items, fail_url):
+        token = os.environ.get('MERCADOPAGO_ACCESS_TOKEN', '').strip()
+        base = public_base_url()
+        result_url = base + url_for('payments.result', order_id=order_id)
         payload = {
-            'items': [{'id': str(product_id), 'title': title[:250],
-                       'quantity': 1, 'currency_id': 'CLP', 'unit_price': float(total)}],
+            'items': mp_items,
             'external_reference': order_id,
             'notification_url': base + url_for('payments.webhook'),
-            'back_urls': {
-                'success': base + url_for('payments.result', order_id=order_id),
-                'pending': base + url_for('payments.result', order_id=order_id),
-                'failure': base + url_for('payments.result', order_id=order_id),
-            },
+            'back_urls': {'success': result_url, 'pending': result_url, 'failure': result_url},
             'auto_return': 'approved',
             'statement_descriptor': 'YA PRODUCTOS',
         }
@@ -209,7 +232,59 @@ def install(app, db, limiter):
                 conn.execute("UPDATE catalogo_pagos SET estado='error' WHERE id=?", (order_id,))
             current_app.logger.warning('No se pudo iniciar un checkout de Mercado Pago.')
             flash('No pudimos iniciar el pago. Inténtalo nuevamente o escríbenos por WhatsApp.', 'error')
-            return redirect(url_for('product', product_id=product_id))
+            return redirect(fail_url)
+
+    def parse_cart(raw):
+        """Solo se aceptan id y cantidad del navegador; precios y nombres salen de la base."""
+        try:
+            wanted = {}
+            for entry in json.loads(raw or '[]')[:30]:
+                pid, qty = int(entry['id']), int(entry['qty'])
+                if not 1 <= qty <= 99:
+                    raise ValueError
+                wanted[pid] = wanted.get(pid, 0) + qty
+        except (ValueError, TypeError, KeyError):
+            raise ValueError('No pudimos leer tu carrito. Vuelve a agregar los productos.')
+        if not wanted:
+            raise ValueError('Tu carrito está vacío.')
+        return wanted
+
+    @bp.post('/carrito/pagar')
+    @limiter.limit('10 per minute')
+    def pay_cart():
+        back = url_for('catalog') + '#coleccion'
+        if not payments_ready():
+            flash('El pago en línea aún no está configurado. Escríbenos por WhatsApp para coordinar.', 'error')
+            return redirect(back)
+        try:
+            wanted = parse_cart(request.form.get('items'))
+            name = request.form.get('cliente_nombre', '').strip()[:60]
+            comuna = request.form.get('cliente_comuna', '').strip()[:60]
+            order_id = os.urandom(16).hex()
+            with db() as conn:
+                marks = ','.join('?' * len(wanted))
+                products = {p['id']: p for p in conn.execute(
+                    f'SELECT id,nombre,precio,stock FROM catalogo_productos WHERE activo=1 AND id IN ({marks})', list(wanted))}
+                lines = []
+                for pid, qty in wanted.items():
+                    p = products.get(pid)
+                    if p is None or p['precio'] < 1 or p['stock'] < qty:
+                        raise ValueError(f"{p['nombre'] if p else 'Un producto'} ya no tiene stock suficiente. Revisa tu carrito.")
+                    lines.append((pid, p['nombre'], qty, p['precio']))
+                total = sum(q * price for _, _, q, price in lines)
+                count = sum(q for _, _, q, _ in lines)
+                title = lines[0][1] if len(lines) == 1 else f'Carrito: {count} productos'
+                conn.execute(
+                    'INSERT INTO catalogo_pagos (id,producto_id,producto_nombre,cantidad,monto,cliente_nombre,cliente_comuna) VALUES (?,?,?,?,?,?,?)',
+                    (order_id, lines[0][0], title, count, total, name, comuna))
+                conn.executemany('INSERT INTO catalogo_pago_items VALUES (?,?,?,?,?)',
+                                 [(order_id, pid, nombre, qty, price) for pid, nombre, qty, price in lines])
+        except ValueError as error:
+            flash(str(error), 'error')
+            return redirect(back)
+        mp_items = [{'id': str(pid), 'title': nombre[:250], 'quantity': qty, 'currency_id': 'CLP', 'unit_price': float(price)}
+                    for pid, nombre, qty, price in lines]
+        return send_preference(order_id, mp_items, back)
 
     @bp.post('/mercadopago/notificaciones')
     def webhook():
@@ -231,8 +306,9 @@ def install(app, db, limiter):
             sync_payment(payment_id)
         with db() as conn:
             order = conn.execute('SELECT * FROM catalogo_pagos WHERE id=?', (order_id,)).fetchone()
+            items = order_items(conn, order) if order else []
         if order is None:
             abort(404)
-        return render_template('payment_result.html', order=order)
+        return render_template('payment_result.html', order=order, items=items)
 
     app.register_blueprint(bp)

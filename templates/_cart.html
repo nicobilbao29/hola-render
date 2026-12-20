@@ -11,10 +11,21 @@
     <ul class="cart-items" data-cart-items></ul>
     <footer class="cart-foot" data-cart-footer hidden>
       <div class="cart-total"><span>Total</span><strong data-cart-total>$0</strong></div>
+      {% if payments_enabled %}
+      <form method="post" action="{{ url_for('payments.pay_cart') }}" class="cart-form" data-cart-checkout>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="items" data-cart-payload>
+        <label>Tu nombre <small>(opcional)</small><input name="cliente_nombre" maxlength="60" autocomplete="name"></label>
+        <label>Comuna <small>(opcional)</small><input name="cliente_comuna" maxlength="60" autocomplete="address-level2"></label>
+        <p class="cart-note">El envío no está incluido: lo coordinamos contigo después del pago.</p>
+        <button type="submit" class="button accent">Pagar con Mercado Pago →</button>
+      </form>
+      {% if config.whatsapp %}<button type="button" class="cart-alt" data-cart-send>¿Prefieres coordinar por WhatsApp?</button>{% endif %}
+      {% else %}
+      <label>Tu nombre <small>(opcional)</small><input name="cliente_nombre" maxlength="60" autocomplete="name"></label>
+      <label>Comuna <small>(opcional)</small><input name="cliente_comuna" maxlength="60" autocomplete="address-level2"></label>
       <p class="cart-note">El envío se coordina por WhatsApp. Confirmamos precio y stock antes de despachar.</p>
-      <label>Tu nombre <small>(opcional)</small><input name="cart_nombre" maxlength="60" autocomplete="name"></label>
-      <label>Comuna <small>(opcional)</small><input name="cart_comuna" maxlength="60" autocomplete="address-level2"></label>
       <button type="button" class="button wa" data-cart-send>Enviar pedido por WhatsApp ↗</button>
+      {% endif %}
     </footer>
   </aside>
 </div>

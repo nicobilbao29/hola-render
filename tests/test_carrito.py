@@ -1,11 +1,15 @@
+import json
+import os
+import re
 import sqlite3
 import tempfile
 import unittest
+from unittest.mock import MagicMock, patch
 
 from app import create_app
 
 
-class CartTest(unittest.TestCase):
+class Base(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.app = create_app(dict(TESTING=True, DATA_DIR=self.temp.name, SECRET_KEY='tests'))
@@ -21,6 +25,9 @@ class CartTest(unittest.TestCase):
         with sqlite3.connect(self.app.config['DATABASE']) as conn:
             conn.execute("UPDATE catalogo_configuracion SET valor=? WHERE clave='whatsapp'", (phone,))
 
+
+class CartTest(Base):
+
     def test_no_cart_without_whatsapp(self):
         html = self.client.get('/catalogo').get_data(as_text=True)
         self.assertNotIn('data-cart-add', html)
@@ -34,6 +41,50 @@ class CartTest(unittest.TestCase):
         self.assertIn('Avísame cuando llegue', html)
         product = self.client.get('/catalogo/producto/1').get_data(as_text=True)
         self.assertIn('max="3"', product)
+
+
+ENV = {'MERCADOPAGO_ACCESS_TOKEN': 'tok', 'MERCADOPAGO_WEBHOOK_SECRET': 'sec', 'MERCADOPAGO_PUBLIC_URL': 'https://yaproductos.cl'}
+
+
+@patch.dict(os.environ, ENV)
+class CartCheckoutTest(Base):
+    def checkout(self, items):
+        html = self.client.get('/catalogo').get_data(as_text=True)
+        token = re.search(r'name="csrf_token" value="([^"]+)"', html).group(1)
+        return self.client.post('/carrito/pagar', data={'csrf_token': token, 'items': json.dumps(items), 'cliente_nombre': 'Ana'})
+
+    def mp_response(self):
+        response = MagicMock()
+        response.json.return_value = {'id': 'pref', 'init_point': 'https://www.mercadopago.cl/checkout'}
+        return response
+
+    def test_cart_total_comes_from_database(self):
+        with patch('pagos.requests.post', return_value=self.mp_response()) as post:
+            response = self.checkout([{'id': 1, 'qty': 2, 'precio': 1}])
+        self.assertEqual(response.status_code, 303)
+        items = post.call_args.kwargs['json']['items']
+        self.assertEqual((items[0]['quantity'], items[0]['unit_price']), (2, 14990.0))
+        with sqlite3.connect(self.app.config['DATABASE']) as conn:
+            self.assertEqual(conn.execute('SELECT monto,cliente_nombre FROM catalogo_pagos').fetchone(), (29980, 'Ana'))
+
+    def test_quantity_over_stock_is_rejected(self):
+        with patch('pagos.requests.post') as post:
+            response = self.checkout([{'id': 1, 'qty': 4}])
+        post.assert_not_called()
+        self.assertEqual(response.status_code, 302)
+
+    def test_seller_notified_once_when_approved(self):
+        with patch('pagos.requests.post', return_value=self.mp_response()):
+            self.checkout([{'id': 1, 'qty': 1}])
+        with sqlite3.connect(self.app.config['DATABASE']) as conn:
+            order_id = conn.execute('SELECT id FROM catalogo_pagos').fetchone()[0]
+        payment = MagicMock()
+        payment.json.return_value = {'external_reference': order_id, 'transaction_amount': 14990, 'currency_id': 'CLP', 'status': 'approved', 'payer': {'email': 'a@b.cl'}}
+        with patch('pagos.requests.get', return_value=payment), patch('pagos.notify_sale') as notify:
+            self.client.get(f'/pago/resultado/{order_id}?payment_id=123')
+            self.client.get(f'/pago/resultado/{order_id}?payment_id=123')
+        notify.assert_called_once()
+        self.assertIn('1 x Poncho (CAT-0001)', notify.call_args.args[0])
 
 
 if __name__ == '__main__':

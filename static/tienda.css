@@ -184,8 +184,6 @@ em{font-style:normal;color:var(--accent)}
 .share-copy,.share-native{background:var(--ink)}
 .share-compact .share-btn{padding:6px 11px;font-size:11px}
 .admin-box{margin-top:24px;padding:18px 20px;border:2px dashed var(--line);border-radius:var(--radius);display:grid;gap:14px}
-.product-card .share{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line);gap:6px}
-.product-card .share-btn{padding:6px 10px;font-size:11px}
 
 /* Carrito */
 .cart-toggle{position:relative;display:inline-grid;place-items:center;width:42px;height:42px;border:0;border-radius:50%;background:#fff;color:var(--ink);box-shadow:0 2px 8px #14213d14}
@@ -227,3 +225,5 @@ body.cart-open{overflow:hidden}
 .button.wa-outline{background:#fff;color:var(--wa);border:2px solid var(--wa)}
 .button.wa-outline:hover{background:var(--wa);color:#fff}
 @media(max-width:680px){.cart-toggle{width:38px;height:38px}}
+.cart-form{display:grid;gap:10px}
+.cart-alt{border:0;background:none;color:var(--wa);font-weight:600;font-size:13px;text-decoration:underline;text-underline-offset:3px;padding:4px}

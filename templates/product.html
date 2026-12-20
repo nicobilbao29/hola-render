@@ -32,10 +32,10 @@
   <div class="detail-price">{{ product.precio|clp }} <span>CLP</span></div>
   <p class="availability {{ 'soldout' if not product.stock }}">{% if not product.stock %}Agotado por el momento{% elif product.stock <= 3 %}¡Últimas {{ product.stock }} unidades!{% else %}Disponible{% endif %}</p>
   <div class="detail-actions" id="comprar">
-    {% set can_cart = wa and product.stock and product.precio>0 %}
+    {% set can_cart = (wa or payments_enabled) and product.stock and product.precio>0 %}
     {% if can_cart %}<div class="cart-add-row"><label class="qty-field"><span class="sr-only">Cantidad</span><input type="number" min="1" max="{{ product.stock }}" value="1" data-cart-qty inputmode="numeric"></label>{{ cart_button(product, photos[0].archivo if photos else None) }}</div>{% endif %}
     {% if wa %}<a class="button {{ 'wa-outline' if can_cart else 'wa' }}" href="{{ url_for('reportes.outbound',product_id=product.id,channel='wa') }}" target="_blank" rel="noopener noreferrer">{{ 'Consultar por WhatsApp' if product.stock else 'Avísame cuando llegue' }} ↗</a>{% endif %}
-    {% if payments_enabled and product.stock and product.precio>0 %}<form method="post" action="{{ url_for('payments.pay',product_id=product.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button dark" type="submit">Pagar con Mercado Pago →</button></form><span class="field-hint">El pago cubre el producto. El costo y la dirección de envío se coordinan por WhatsApp antes del despacho.</span>{% endif %}
+    {% if can_cart and payments_enabled %}<span class="field-hint">Paga con Mercado Pago desde el carrito. El envío se coordina después del pago.</span>{% endif %}
     {% if product.enlace_ml %}<a class="button marketplace" href="{{ url_for('reportes.outbound',product_id=product.id,channel='ml') }}" target="_blank" rel="noopener noreferrer">{{ 'Comprar en Mercado Libre' if product.stock else 'Ver en Mercado Libre' }} ↗</a>{% endif %}
     {% if not wa and not product.enlace_ml and not payments_enabled %}<p>Pronto tendremos un canal de contacto disponible.</p>{% endif %}
   </div>
@@ -48,6 +48,6 @@
 {% if related %}<section class="related"><div class="section-heading"><div><p class="eyebrow">MÁS DE {{ product.categoria }}</p><h2>También te puede gustar<span>.</span></h2></div></div>
 <div class="related-grid">{% for r in related %}<a class="related-card" href="{{ url_for('product',product_id=r.id) }}"><div class="related-photo">{% if r.foto %}<img src="{{ photo_src(r.foto) }}" alt="{{ r.nombre }}" loading="lazy" width="300" height="375">{% else %}<div class="photo-placeholder"><span>✳</span></div>{% endif %}</div><h3>{{ r.nombre }}</h3><strong>{{ r.precio|clp }}</strong>{% if not r.stock %}<small class="soldout-tag">Agotado</small>{% endif %}</a>{% endfor %}</div></section>{% endif %}
 </div>
-{% if wa or product.enlace_ml %}<div class="buy-bar"><div><strong>{{ product.precio|clp }}</strong><span>{{ product.nombre }}</span></div>{% if can_cart %}{{ cart_button(product, photos[0].archivo if photos else None, 'Agregar 🛒') }}{% elif wa %}<a class="button wa" tabindex="-1" href="{{ url_for('reportes.outbound',product_id=product.id,channel='wa') }}" target="_blank" rel="noopener noreferrer">WhatsApp ↗</a>{% else %}<a class="button marketplace" tabindex="-1" href="{{ url_for('reportes.outbound',product_id=product.id,channel='ml') }}" target="_blank" rel="noopener noreferrer">Comprar ↗</a>{% endif %}</div>{% endif %}
+{% if can_cart or wa or product.enlace_ml %}<div class="buy-bar"><div><strong>{{ product.precio|clp }}</strong><span>{{ product.nombre }}</span></div>{% if can_cart %}{{ cart_button(product, photos[0].archivo if photos else None, 'Agregar 🛒') }}{% elif wa %}<a class="button wa" tabindex="-1" href="{{ url_for('reportes.outbound',product_id=product.id,channel='wa') }}" target="_blank" rel="noopener noreferrer">WhatsApp ↗</a>{% else %}<a class="button marketplace" tabindex="-1" href="{{ url_for('reportes.outbound',product_id=product.id,channel='ml') }}" target="_blank" rel="noopener noreferrer">Comprar ↗</a>{% endif %}</div>{% endif %}
 {% endblock %}
 {% block floating %}{% endblock %}

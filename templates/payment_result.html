@@ -51,12 +51,11 @@
     <div class="payment-body">
       <div class="payment-summary">
         <h2>Detalle de la compra</h2>
-        <div class="payment-row"><span>Producto</span><strong>{{ order.producto_nombre }}</strong></div>
-        <div class="payment-row"><span>Cantidad</span><strong>{{ order.cantidad }}</strong></div>
+        {% for i in items %}<div class="payment-row"><span>{{ i.cantidad }} ×</span><strong>{{ i.nombre }}</strong></div>{% endfor %}
         <div class="payment-row payment-total"><span>Total</span><strong>{{ order.monto|clp }} CLP</strong></div>
       </div>
       <div class="payment-reference"><span>Código de compra</span><code>{{ order.id[:10]|upper }}</code></div>
-      {% if approved %}<p class="payment-note">El envío se coordina por separado por WhatsApp. Guarda tu código de compra.</p>{% endif %}
+      {% if approved %}<span data-cart-clear hidden></span><p class="payment-note">El envío se coordina por separado por WhatsApp. Guarda tu código de compra.</p>{% endif %}
       <div class="payment-actions">
         <a class="button dark" href="{{ url_for('catalog') }}">Volver al catálogo →</a>
         {% if not approved and not rejected and not refunded %}<a class="button outline" href="{{ request.url }}">Actualizar estado</a>{% endif %}

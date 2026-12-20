@@ -1,8 +1,10 @@
 // Carrito en el navegador. El pedido se envía por WhatsApp; el vendedor confirma precio y stock.
 (() => {
+  const KEY = 'yaproductos-carrito';
+  // Pago aprobado: se vacía el carrito.
+  if (document.querySelector('[data-cart-clear]')) { try { localStorage.removeItem(KEY); } catch {} }
   const root = document.querySelector('[data-cart]');
   if (!root) return;
-  const KEY = 'yaproductos-carrito';
   const phone = root.dataset.phone;
   const list = root.querySelector('[data-cart-items]');
   const totalEl = root.querySelector('[data-cart-total]');
@@ -68,10 +70,16 @@
     open();
   }));
 
-  sendBtn.addEventListener('click', () => {
+  const checkout = root.querySelector('[data-cart-checkout]');
+  checkout?.addEventListener('submit', event => {
+    if (!items.length) { event.preventDefault(); return; }
+    checkout.querySelector('[data-cart-payload]').value = JSON.stringify(items.map(i => ({ id: i.id, qty: i.qty })));
+  });
+
+  sendBtn?.addEventListener('click', () => {
     if (!items.length) return;
-    const name = root.querySelector('[name=cart_nombre]').value.trim();
-    const comuna = root.querySelector('[name=cart_comuna]').value.trim();
+    const name = root.querySelector('[name=cliente_nombre]').value.trim();
+    const comuna = root.querySelector('[name=cliente_comuna]').value.trim();
     const lines = items.map(i => `• ${i.qty} x ${i.nombre} (${i.code}) — ${clp(i.precio * i.qty)}`);
     const total = items.reduce((s, i) => s + i.qty * i.precio, 0);
     let text = `Hola, quiero hacer este pedido:\n\n${lines.join('\n')}\n\nTotal: ${clp(total)} (sin envío)`;
