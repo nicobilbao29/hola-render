@@ -131,8 +131,6 @@ def install(app, db, limiter):
                 items = order_items(conn, order)
         if first:
             notify_sale(sale_message(order, items, payment.get('payer')))
-            if current_app.extensions.get('despachos'):
-                current_app.extensions['despachos']['on_paid'](order)
         return True
 
     def check_order(order_id):

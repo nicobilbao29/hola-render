@@ -117,6 +117,8 @@ class CartCheckoutTest(Base):
             self.client.get(f'/pago/resultado/{order_id}?payment_id=123')
             self.client.get(f'/pago/resultado/{order_id}?payment_id=123')
         notify.assert_called_once()
+        with sqlite3.connect(self.app.config['DATABASE']) as conn:  # el envío no se crea solo: Ecourier cobra cada orden
+            self.assertEqual(conn.execute('SELECT envio_estado FROM catalogo_pagos').fetchone()[0], '')
         self.assertIn('1 x Poncho (CAT-0001)', notify.call_args.args[0])
 
 

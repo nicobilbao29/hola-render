@@ -1,7 +1,5 @@
-"""Despachos Flex con TrackingTech: crea el envío al aprobarse el pago, etiqueta y estado."""
+"""Despachos Flex con TrackingTech: el administrador crea el envío (Ecourier cobra por orden creada), etiqueta y estado."""
 import os
-import threading
-
 import requests
 from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, send_file, url_for
 from io import BytesIO
@@ -183,15 +181,6 @@ def install(app, db, private):
             current_app.logger.warning('No se pudo crear el despacho %s.', order_id[:10])
             return False
 
-    def on_paid(order):
-        # Las compras de prueba del administrador no generan despachos reales.
-        if order['producto_nombre'].startswith('Prueba de pago'):
-            return
-        def run():
-            with app.app_context():
-                create_shipment(order['id'])
-        threading.Thread(target=run, daemon=True).start()
-
     bp = Blueprint('despachos', __name__)
 
     @app.context_processor
@@ -264,4 +253,4 @@ def install(app, db, private):
                          download_name=f'etiqueta_{seller_code(order)}.pdf')
 
     app.register_blueprint(bp)
-    app.extensions['despachos'] = {'on_paid': on_paid, 'create': create_shipment}
+    app.extensions['despachos'] = {'create': create_shipment}
