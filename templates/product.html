@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
-{% from '_share.html' import share_buttons with context %}
-{% from '_cart.html' import cart_button with context %}
+{% from 'partials/share.html' import share_buttons with context %}
+{% from 'partials/cart.html' import cart_button with context %}
 {% set meta_description = product.descripcion or (product.nombre ~ ' en ' ~ config.nombre ~ '. Consulta disponibilidad y compra directamente.') %}
 {% set og_image = photo_abs(photos[0].archivo) if photos else None %}
 {% block title %}{{ product.nombre }} · {{ config.nombre }}{% endblock %}

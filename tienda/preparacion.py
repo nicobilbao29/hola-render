@@ -9,9 +9,9 @@ from pathlib import Path
 from urllib.request import Request, build_opener
 
 from PIL import Image, ImageOps
-from imagenes import SinRedirecciones
-from mercadolibre import api_request, photo_url
-from respaldos import safe_photo
+from tienda.imagenes import SinRedirecciones
+from tienda.mercadolibre import api_request, photo_url
+from tienda.respaldos import safe_photo
 
 
 def cache_path(data, url):

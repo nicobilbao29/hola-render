@@ -6,7 +6,7 @@ import unicodedata
 from collections import Counter
 from datetime import datetime, timezone
 from flask import Blueprint, flash, redirect, render_template, request, url_for
-from mercadolibre import MeliError, api_request
+from tienda.mercadolibre import MeliError, api_request
 
 COLUMNS=('item_id','seller_id','auto_categoria_id','manual','categoria_ml','ruta_ml','origen','actualizado')
 SCHEMA='''CREATE TABLE IF NOT EXISTS catalogo_ml_clasificacion (

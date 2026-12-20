@@ -9,8 +9,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener
 from flask import flash, redirect, render_template, request, url_for
 from PIL import Image, UnidentifiedImageError
-import mercadolibre as meli
-from respaldos import StorageLock
+from tienda import mercadolibre as meli
+from tienda.respaldos import StorageLock
 
 PHOTO_ID = re.compile(r'[A-Za-z0-9_-]{1,150}')
 MAX_PHOTO = 5 * 1024 * 1024

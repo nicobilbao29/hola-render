@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app import create_app
-from respaldos import StorageLock, apply_review, review_backup, stage_path
+from tienda.respaldos import StorageLock, apply_review, review_backup, stage_path
 import test_catalogo as original
 image = original.image
 
@@ -143,7 +143,7 @@ class RestoreTest(unittest.TestCase):
         content=self.archive()
         review_token,_=review_backup(io.BytesIO(content),self.data)
         originals=set(p.name for p in (self.data/'uploads').iterdir())
-        with patch('respaldos.shutil.copyfileobj',side_effect=OSError('disk full')):
+        with patch('tienda.respaldos.shutil.copyfileobj',side_effect=OSError('disk full')):
             with self.assertRaises(OSError):apply_review(str(self.data/'practica.db'),self.data,review_token)
         self.assertEqual(set(p.name for p in (self.data/'uploads').iterdir()),originals)
         self.assertIn('Producto anterior',self.client.get('/catalogo').get_data(as_text=True))

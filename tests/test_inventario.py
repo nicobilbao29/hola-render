@@ -18,7 +18,7 @@ class InventoryTest(unittest.TestCase):
         self.setup_meli()
         self.app.config['INVENTARIO_API_KEY']='x'*40
         headers={'Authorization':'Bearer '+'x'*40}
-        with patch('mercadolibre.api_request',side_effect=self.fake_api):
+        with patch('tienda.mercadolibre.api_request',side_effect=self.fake_api):
             self.ml['import_item']('MLC123456789')
         url='/api/inventario/stock'
         self.assertEqual(self.client.get(url).status_code,401)
@@ -31,7 +31,7 @@ class InventoryTest(unittest.TestCase):
             if kwargs.get('method')=='PUT':
                 current[0]=kwargs['json_data']['available_quantity']
             return self.item(available_quantity=current[0])
-        with patch('mercadolibre.api_request',side_effect=api) as mock:
+        with patch('tienda.mercadolibre.api_request',side_effect=api) as mock:
             body={'item_id':'MLC123456789','stock_esperado':3,'stock_nuevo':2}
             self.assertEqual(self.client.post(url,json=body,headers=headers).status_code,409)
             self.assertFalse(any(c.kwargs.get('method')=='PUT' for c in mock.call_args_list))
@@ -45,7 +45,7 @@ class InventoryTest(unittest.TestCase):
 
     def test_inventory_photos_and_excel(self):
         self.setup_meli()
-        with patch('mercadolibre.api_request',side_effect=self.fake_api):
+        with patch('tienda.mercadolibre.api_request',side_effect=self.fake_api):
             self.ml['import_item']('MLC123456789')
         self.assertEqual(self.client.get('/admin/inventario/excel').status_code,302)
         self.login()

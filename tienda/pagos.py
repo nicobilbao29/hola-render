@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 import requests
 from flask import (Blueprint, abort, current_app, flash, redirect, render_template,
                    render_template_string, request, session, url_for)
-from notificaciones import notify_sale, sale_message
+from tienda.notificaciones import notify_sale, sale_message
 
 
 def public_base_url():

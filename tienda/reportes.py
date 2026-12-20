@@ -14,9 +14,9 @@ from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 from zoneinfo import ZoneInfo
 from flask import Blueprint, Response, abort, flash, redirect, render_template, request, send_file, session, url_for
-from mercadolibre import MeliError, api_request, download_shipment_labels
-from respaldos import StorageLock
-import preparacion
+from tienda.mercadolibre import MeliError, api_request, download_shipment_labels
+from tienda.respaldos import StorageLock
+from tienda import preparacion
 
 ZONE = ZoneInfo('America/Santiago')
 # Importes monetarios en centésimas de CLP para no perder decimales de comisiones.
@@ -51,10 +51,10 @@ CREATE TABLE IF NOT EXISTS catalogo_metricas (
  detalle TEXT NOT NULL, cantidad INTEGER NOT NULL CHECK(cantidad>=0));
 '''
 GASTOS = ('Página web y dominio','Personal','Publicidad','Embalaje','Envíos adicionales','Devoluciones y ajustes','Otros')
-from desglose_envios import TABLES as SHIPPING_TABLES, SCHEMA as SHIPPING_SCHEMA, validate as validate_shipping
+from tienda.desglose_envios import TABLES as SHIPPING_TABLES, SCHEMA as SHIPPING_SCHEMA, validate as validate_shipping
 TABLES.update(SHIPPING_TABLES)
 SCHEMA+=SHIPPING_SCHEMA
-from publicaciones import TABLES as PUBLICATION_TABLES, SCHEMA as PUBLICATION_SCHEMA, validate as validate_publications
+from tienda.publicaciones import TABLES as PUBLICATION_TABLES, SCHEMA as PUBLICATION_SCHEMA, validate as validate_publications
 TABLES.update(PUBLICATION_TABLES)
 SCHEMA+=PUBLICATION_SCHEMA
 
@@ -600,7 +600,7 @@ def install(app,db,private,wa_link,limiter):
                 statuses[ship]=('Impresa' if marked or status.get('substatus')=='printed' or status.get('date_first_printed') else
                   'PDF generado' if generated else 'Lista para imprimir' if status.get('can_print') else 'Pendiente o no disponible')
         content=preparacion.preparation_excel(lines,data,statuses)
-        from excel_reportes import MIME
+        from tienda.excel_reportes import MIME
         return Response(content,mimetype=MIME,headers={'Content-Disposition':f'attachment; filename="preparar_pedidos_{start}_{end}.xlsx"','Cache-Control':'no-store'})
 
     @bp.post('/admin/reportes/etiquetas/confirmar')
@@ -843,7 +843,7 @@ def install(app,db,private,wa_link,limiter):
     @bp.get('/admin/reportes/excel')
     @private
     def export_excel():
-        from excel_reportes import build_excel, MIME
+        from tienda.excel_reportes import build_excel, MIME
         start,end=period()
         content=build_excel(report(start,end),start,end,ml['get']('seller'))
         return Response(content,mimetype=MIME,headers={'Content-Disposition':f'attachment; filename="ventas_{start}_{end}.xlsx"'})
@@ -894,7 +894,7 @@ def install(app,db,private,wa_link,limiter):
         response=redirect(target); response.headers['Cache-Control']='no-store'
         return response
 
-    from desglose_envios import install as install_shipping
+    from tienda.desglose_envios import install as install_shipping
     shipping_features=install_shipping(app,db,ml,queue,money,bp,private,period,lambda *a,**kw:api_request(*a,**kw))
     import_shipping=shipping_features['import_shipping']
 
@@ -937,7 +937,7 @@ def install(app,db,private,wa_link,limiter):
         if not re.fullmatch(r'[0-9]{1,25}',ship): raise ValueError('Identificador de envío no válido.')
         inspect_label(ship)
 
-    from publicaciones import install as install_publications
+    from tienda.publicaciones import install as install_publications
     publication_features=install_publications(app,db,ml,queue,bp,private,period,lambda *a,**kw:api_request(*a,**kw))
     app.register_blueprint(bp)
     app.extensions['reportes']={'tick':tick,'notification':notification,'import_order':import_order,'import_shipping':import_shipping,'import_billing':shipping_features['import_billing'],'start_scan':start_scan,'report':report,'queue':queue}

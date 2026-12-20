@@ -4,8 +4,8 @@ import unittest
 from unittest.mock import patch
 import test_catalogo as original
 import test_mercadolibre as meli
-from categorias_ml import classify
-from respaldos import make_backup, review_backup, apply_review
+from tienda.categorias_ml import classify
+from tienda.respaldos import make_backup, review_backup, apply_review
 
 
 class CategoriesMLTest(unittest.TestCase):
@@ -18,7 +18,7 @@ class CategoriesMLTest(unittest.TestCase):
     item = meli.MeliTest.item
 
     def import_title(self, title):
-        with patch('mercadolibre.api_request', side_effect=[self.item(title=title), {'plain_text':'Descripción'}]):
+        with patch('tienda.mercadolibre.api_request', side_effect=[self.item(title=title), {'plain_text':'Descripción'}]):
             self.ml['import_item']('MLC123456789')
 
     def category(self):
@@ -66,7 +66,7 @@ class CategoriesMLTest(unittest.TestCase):
 
     def test_taxonomy_fallback_and_cache(self):
         self.setup_meli();prepare=self.app.extensions['clasificacion']['prepare']
-        with patch('categorias_ml.api_request',return_value={'id':'MLC1234','path_from_root':[{'name':'Juguetes'},{'name':'Rompecabezas'}]}) as api:
+        with patch('tienda.categorias_ml.api_request',return_value={'id':'MLC1234','path_from_root':[{'name':'Juguetes'},{'name':'Rompecabezas'}]}) as api:
             for _ in range(2):self.assertEqual(prepare({'title':'Modelo ABC','category_id':'MLC1234'},'token')['label'],'Rompecabezas')
             api.assert_called_once_with('/categories/MLC1234','token')
 

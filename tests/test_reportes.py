@@ -8,8 +8,8 @@ from copy import deepcopy
 from unittest.mock import patch
 from urllib.parse import parse_qs,urlsplit
 from app import create_app
-from reportes import money,local_day
-from respaldos import make_backup,review_backup,apply_review,read_catalog
+from tienda.reportes import money,local_day
+from tienda.respaldos import make_backup,review_backup,apply_review,read_catalog
 import test_catalogo as original
 
 class ReportesTest(unittest.TestCase):
@@ -29,12 +29,12 @@ class ReportesTest(unittest.TestCase):
         o.update(changes);return o
 
     def import_one(self,order=None):
-        with patch('reportes.api_request',return_value=order or self.order()): self.r['import_order'](str((order or self.order())['id']))
+        with patch('tienda.reportes.api_request',return_value=order or self.order()): self.r['import_order'](str((order or self.order())['id']))
 
     def result(self): return self.r['report']('2026-11-01','2026-11-30')
 
     def shipping(self):
-        with patch('reportes.api_request',side_effect=[{'id':700,'sender_id':123,'logistic_type':'drop_off'},{'gross_amount':7000,'senders':[{'user_id':123,'cost':2500}],'receiver':{'cost':4500}}]): self.r['import_shipping']('700')
+        with patch('tienda.reportes.api_request',side_effect=[{'id':700,'sender_id':123,'logistic_type':'drop_off'},{'gross_amount':7000,'senders':[{'user_id':123,'cost':2500}],'receiver':{'cost':4500}}]): self.r['import_shipping']('700')
 
     def test_money_and_chilean_date(self):
         self.assertEqual(money('1000.755'),100076)
@@ -144,12 +144,12 @@ class ReportesTest(unittest.TestCase):
 
     def test_new_shipping_format_reads_origin_and_keeps_decimal_charge(self):
         self.setup_sales();self.import_one()
-        with patch('reportes.api_request',side_effect=[{'id':700,'origin':{'sender_id':123},'logistic':{'type':'drop_off'}},
+        with patch('tienda.reportes.api_request',side_effect=[{'id':700,'origin':{'sender_id':123},'logistic':{'type':'drop_off'}},
             {'senders':[{'user_id':999,'cost':9000},{'user_id':123,'cost':'1039.50'}],'receiver':{'cost':4900}}]):
             self.r['import_shipping']('700')
         self.assertEqual(self.result()['shipping'],103950)
         for shipment in ({'id':700,'origin':{'sender_id':999}}, {'id':700,'sender_id':123,'origin':{'sender_id':999}}):
-            with patch('reportes.api_request',return_value=shipment):
+            with patch('tienda.reportes.api_request',return_value=shipment):
                 with self.assertRaises(ValueError):self.r['import_shipping']('700')
         self.assertEqual(self.result()['shipping'],103950)
 
@@ -174,7 +174,7 @@ class ReportesTest(unittest.TestCase):
         with self.ml['state_db']() as c:
             c.execute("UPDATE reportes_pendientes SET error='El envío no pertenece al vendedor conectado.',proximo=9999999999")
         self.assertEqual(self.client.post('/admin/reportes/envios/actualizar').status_code,400)
-        with patch('reportes.api_request') as api:
+        with patch('tienda.reportes.api_request') as api:
             response=self.client.post('/admin/reportes/envios/actualizar',data={'csrf_token':token,'desde':'2026-11-01','hasta':'2026-11-30'})
             self.assertEqual(response.status_code,302);api.assert_not_called()
         with self.ml['state_db']() as c:
@@ -222,7 +222,7 @@ class ReportesTest(unittest.TestCase):
         with self.assertRaises(ValueError):self.import_one(self.order(seller={'id':999}))
         with self.assertRaises(ValueError):self.import_one(self.order(currency_id='USD'))
         self.import_one()
-        with patch('reportes.api_request',return_value={'senders':[{'user_id':999,'cost':0}]}):
+        with patch('tienda.reportes.api_request',return_value={'senders':[{'user_id':999,'cost':0}]}):
             with self.assertRaises(ValueError):self.r['import_shipping']('700')
         self.assertEqual(self.result()['missing_ship'],1)
         self.ml['put']('seller','999');self.assertEqual(self.result()['gross'],0)
@@ -233,20 +233,20 @@ class ReportesTest(unittest.TestCase):
         def search(path,*args,**kwargs):
             calls.append(parse_qs(urlsplit(path).query))
             return {'results':[{'id':1001}],'paging':{'total':1}}
-        with patch('reportes.api_request',side_effect=search):self.r['tick']()
+        with patch('tienda.reportes.api_request',side_effect=search):self.r['tick']()
         self.assertEqual(self.ml['get']('ventas_dia'),'2026-11-02')
         self.assertIn('order.date_created.from',calls[0])
-        with patch('reportes.api_request',side_effect=ValueError('Falta permiso')):self.r['tick']()
+        with patch('tienda.reportes.api_request',side_effect=ValueError('Falta permiso')):self.r['tick']()
         with self.ml['state_db']() as c:
             r=c.execute("SELECT * FROM reportes_pendientes WHERE clave='venta:1001'").fetchone()
             self.assertEqual(r['intentos'],1);self.assertEqual(r['error'],'Falta permiso')
-        with patch('reportes.api_request',return_value={'results':[],'paging':{'total':0}}):self.r['tick']()
+        with patch('tienda.reportes.api_request',return_value={'results':[],'paging':{'total':0}}):self.r['tick']()
         self.assertEqual(self.ml['get']('ventas_scan'),'0')
 
     def test_sales_notifications_validation_and_disconnect(self):
         self.setup_sales(); token=self.login()
         base={'application_id':12345,'user_id':123,'topic':'orders_v2','resource':'/orders/1001'}
-        with patch('reportes.api_request') as api:
+        with patch('tienda.reportes.api_request') as api:
             self.assertEqual(self.client.post('/mercadolibre/notificaciones',json=base).status_code,200);api.assert_not_called()
         for key,value,code in [('user_id',999,403),('application_id',99,403),('resource','https://evil.com/orders/1',400)]:
             self.assertEqual(self.client.post('/mercadolibre/notificaciones',json={**base,key:value}).status_code,code)
@@ -288,7 +288,7 @@ class ReportesTest(unittest.TestCase):
 
     def prepare_flex(self):
         self.setup_sales();self.import_one()
-        with patch('reportes.api_request',side_effect=[{'id':700,'sender_id':123,'logistic_type':'self_service'}, {'gross_amount':5000,'receiver':{'cost':3000,'discounts':[]},'senders':[{'user_id':123,'cost':0}]}]):
+        with patch('tienda.reportes.api_request',side_effect=[{'id':700,'sender_id':123,'logistic_type':'self_service'}, {'gross_amount':5000,'receiver':{'cost':3000,'discounts':[]},'senders':[{'user_id':123,'cost':0}]}]):
             self.r['import_shipping']('700')
         with sqlite3.connect(self.data/'practica.db') as c:
             c.execute('UPDATE negocio_lineas SET costo=100000')
@@ -298,7 +298,7 @@ class ReportesTest(unittest.TestCase):
         return {'charge_info':{'detail_id':did,'detail_type':typ,'detail_amount':amount,'legal_document_status':'PROCESSED','transaction_detail':'Movimiento Flex'},'shipping_info':{'shipping_id':700}}
 
     def billing_page(self,rows,doc='BILL'):
-        with patch('reportes.api_request',return_value={'results':rows,'total':len(rows),'errors':[]}):
+        with patch('tienda.reportes.api_request',return_value={'results':rows,'total':len(rows),'errors':[]}):
             self.r['import_billing']('2026-11-01|'+doc+'|0')
 
     def test_flex_separates_buyer_bonus_and_real_carrier(self):
@@ -338,11 +338,11 @@ class ReportesTest(unittest.TestCase):
         response=self.client.post('/admin/reportes/flex/facturacion',data={'csrf_token':token,'mes':'2026-11'})
         self.assertEqual(response.status_code,302)
         with self.ml['state_db']() as c:self.assertEqual(c.execute("SELECT COUNT(*) FROM reportes_pendientes WHERE tipo='facturacion'").fetchone()[0],2)
-        from mercadolibre import MeliError
-        with patch('reportes.api_request',side_effect=MeliError('Sin permiso de facturación',403)):self.r['tick']()
+        from tienda.mercadolibre import MeliError
+        with patch('tienda.reportes.api_request',side_effect=MeliError('Sin permiso de facturación',403)):self.r['tick']()
         with self.ml['state_db']() as c:self.assertIn('Sin permiso',c.execute("SELECT error FROM reportes_pendientes WHERE error!='' LIMIT 1").fetchone()[0])
         rows=[self.flex_movement(did=n) for n in range(1,151)]
-        with patch('reportes.api_request',return_value={'results':rows,'total':200,'last_id':150,'errors':[]}):self.r['import_billing']('2026-11-01|BILL|0')
+        with patch('tienda.reportes.api_request',return_value={'results':rows,'total':200,'last_id':150,'errors':[]}):self.r['import_billing']('2026-11-01|BILL|0')
         with self.ml['state_db']() as c:self.assertIsNotNone(c.execute("SELECT 1 FROM reportes_pendientes WHERE recurso='2026-11-01|BILL|150'").fetchone())
         self.assertIsNone(self.result()['result'])
 

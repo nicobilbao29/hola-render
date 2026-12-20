@@ -16,8 +16,8 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash
-from imagenes import descargar_foto, guardar_foto
-from respaldos import (MAX_ZIP, StorageLock, apply_review, discard_stage, load_review, make_backup, previous_backups, review_backup)
+from tienda.imagenes import descargar_foto, guardar_foto
+from tienda.respaldos import (MAX_ZIP, StorageLock, apply_review, discard_stage, load_review, make_backup, previous_backups, review_backup)
 
 load_dotenv(Path(__file__).with_name('.env'))
 
@@ -152,13 +152,13 @@ def create_app(test_config=None):
 
     @app.context_processor
     def context():
-        from pagos import payments_ready, payment_checks
+        from tienda.pagos import payments_ready, payment_checks
         return {'config': settings(), 'csrf_token': csrf, 'wa_link': wa_link, 'is_admin': bool(session.get('admin')), 'photo_src': photo_src,
                 'payments_enabled': payments_ready(),
                 'payment_checks': payment_checks() if session.get('admin') else {}}
 
     def photo_src(name):
-        from mercadolibre import photo_url
+        from tienda.mercadolibre import photo_url
         return photo_url(name) or url_for('photo', name=name)
 
     def private(fn):
@@ -563,17 +563,17 @@ def create_app(test_config=None):
     def missing(error):
         return render_template('error.html', message='No encontramos esa página o el producto ya no está publicado.'), 404
 
-    from mercadolibre import install
+    from tienda.mercadolibre import install
     install(app, db, private)
-    from reportes import install as install_reportes
+    from tienda.reportes import install as install_reportes
     install_reportes(app, db, private, wa_link, limiter)
-    from categorias_ml import install as install_categorias
+    from tienda.categorias_ml import install as install_categorias
     install_categorias(app, db, private)
-    from inventario import install as install_inventory
+    from tienda.inventario import install as install_inventory
     install_inventory(app, db, private)
-    from pagos import install as install_payments
+    from tienda.pagos import install as install_payments
     install_payments(app, db, limiter)
-    from seo import install as install_seo
+    from tienda.seo import install as install_seo
     install_seo(app, db)
     return app
 

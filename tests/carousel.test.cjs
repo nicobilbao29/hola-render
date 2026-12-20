@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const code = fs.readFileSync(require('node:path').join(__dirname, '../static/app.js'), 'utf8');
+const code = fs.readFileSync(require('node:path').join(__dirname, '../static/js/app.js'), 'utf8');
 function element(dataset = {}) {
   return {dataset, hidden:false, textContent:'', attrs:{}, events:{}, active:false,
     classList:{toggle(){}}, setAttribute(name,value){this.attrs[name]=value;},

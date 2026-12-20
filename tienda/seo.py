@@ -3,8 +3,8 @@ from flask import Response, render_template, request, url_for
 from markupsafe import Markup
 import json
 
-from mercadolibre import photo_url
-from pagos import public_base_url
+from tienda.mercadolibre import photo_url
+from tienda.pagos import public_base_url
 
 
 def install(app, db):

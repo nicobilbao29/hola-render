@@ -4,7 +4,7 @@ import unittest
 import zipfile
 from pathlib import Path
 import test_catalogo as original
-from respaldos import apply_review, review_backup
+from tienda.respaldos import apply_review, review_backup
 
 class CoversTest(unittest.TestCase):
     setUp = original.CatalogTest.setUp

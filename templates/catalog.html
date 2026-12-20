@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% from '_cart.html' import cart_button with context %}
+{% from 'partials/cart.html' import cart_button with context %}
 {% set og_image = absolute(slides[0].src) if slides else None %}
 {% block body_class %}page-catalog{% endblock %}
 {% block content %}

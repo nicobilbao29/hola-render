@@ -1,7 +1,7 @@
 {% extends 'admin_base.html' %}
 {% block admin_title %}Preparar pedidos{% endblock %}
 {% block admin_content %}
-<link rel="stylesheet" href="{{ url_for('static',filename='pedidos_panel.css',v='3') }}">
+<link rel="stylesheet" href="{{ url_for('static',filename='css/pedidos_panel.css',v='3') }}">
 <div class="pedidos-panel">
   <a class="text-link" href="{{ url_for('reportes.dashboard',desde=desde,hasta=hasta) }}">← Dashboard</a>
   <header class="pedidos-heading">

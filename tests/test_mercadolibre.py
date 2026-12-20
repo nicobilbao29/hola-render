@@ -9,8 +9,8 @@ from urllib.parse import parse_qs, urlsplit
 from unittest.mock import patch
 import test_catalogo as original
 from app import create_app
-from mercadolibre import MeliError, api_request, photo_url
-from respaldos import apply_review, review_backup
+from tienda.mercadolibre import MeliError, api_request, photo_url
+from tienda.respaldos import apply_review, review_backup
 
 PHOTO='https://http2.mlstatic.com/D_NQ_NP_123456-MLC999999_112026-F.webp'
 
@@ -50,7 +50,7 @@ class MeliTest(unittest.TestCase):
             verifier=session['ml_oauth']['verifier']
         challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b'=').decode()
         self.assertEqual(query['code_challenge'],[challenge])
-        with patch('mercadolibre.api_request') as api:
+        with patch('tienda.mercadolibre.api_request') as api:
             self.assertEqual(self.client.get('/mercadolibre/callback?state=wrong&code=secret').status_code,400)
             api.assert_not_called()
         self.client.post('/admin/mercadolibre/conectar',data={'csrf_token':token})
@@ -61,7 +61,7 @@ class MeliTest(unittest.TestCase):
                 self.assertIn('code_verifier',form)
                 return {'access_token':'new-access','refresh_token':'new-refresh','user_id':123,'expires_in':21600}
             return {'id':123,'site_id':'MLC'}
-        with patch('mercadolibre.api_request',side_effect=authorize):
+        with patch('tienda.mercadolibre.api_request',side_effect=authorize):
             response=self.client.get('/mercadolibre/callback?state='+state+'&code=test')
         self.assertEqual(response.status_code,302)
         self.assertEqual(response.headers['Cache-Control'],'no-store')
@@ -70,7 +70,7 @@ class MeliTest(unittest.TestCase):
 
     def test_notifications_queue_idempotence_and_validation(self):
         self.setup_meli()
-        with patch('mercadolibre.api_request') as api:
+        with patch('tienda.mercadolibre.api_request') as api:
             self.assertEqual(self.notify().status_code,200)
             self.assertEqual(self.notify().status_code,200)
             self.assertEqual(self.notify(application_id=999).status_code,403)
@@ -89,7 +89,7 @@ class MeliTest(unittest.TestCase):
         self.setup_meli()
         token=self.login()
         self.client.post('/admin/producto/nuevo',data=self.values(token,nombre='Manual'))
-        with patch('mercadolibre.api_request',side_effect=self.fake_api):
+        with patch('tienda.mercadolibre.api_request',side_effect=self.fake_api):
             self.ml['import_item']('MLC123456789')
             self.ml['import_item']('MLC123456789')
         with sqlite3.connect(self.data/'practica.db') as c:
@@ -103,7 +103,7 @@ class MeliTest(unittest.TestCase):
         self.assertEqual(list((self.data/'uploads').iterdir()),[])
         def update(path,token=None,form=None):
             return {'plain_text':'Nueva descripción'} if path.endswith('/description') else self.item(title='Nuevo nombre',price=10990,status='paused')
-        with patch('mercadolibre.api_request',side_effect=update):
+        with patch('tienda.mercadolibre.api_request',side_effect=update):
             self.ml['import_item']('MLC123456789')
         with sqlite3.connect(self.data/'practica.db') as c:
             row=c.execute('SELECT nombre,precio,activo,categoria_id,destacado FROM catalogo_productos WHERE id=?',(product_id,)).fetchone()
@@ -114,10 +114,10 @@ class MeliTest(unittest.TestCase):
 
     def test_api_failure_keeps_product_and_retries(self):
         self.setup_meli()
-        with patch('mercadolibre.api_request',side_effect=self.fake_api):
+        with patch('tienda.mercadolibre.api_request',side_effect=self.fake_api):
             self.ml['import_item']('MLC123456789')
         self.ml['enqueue'](['MLC123456789'])
-        with patch('mercadolibre.api_request',side_effect=MeliError('Sin acceso',403)):
+        with patch('tienda.mercadolibre.api_request',side_effect=MeliError('Sin acceso',403)):
             self.ml['tick']()
         with self.ml['state_db']() as c:
             job=c.execute('SELECT * FROM pendientes').fetchone()
@@ -125,13 +125,13 @@ class MeliTest(unittest.TestCase):
             self.assertGreater(job['proximo'],time.time())
         self.assertIn('Chal de Mercado Libre',self.client.get('/catalogo').get_data(as_text=True))
         self.ml['enqueue'](['MLC123456789'])
-        with patch('mercadolibre.api_request',side_effect=MeliError('Eliminada',404)):
+        with patch('tienda.mercadolibre.api_request',side_effect=MeliError('Eliminada',404)):
             self.ml['tick']()
         self.assertNotIn('Chal de Mercado Libre',self.client.get('/catalogo').get_data(as_text=True))
 
     def test_external_seller_not_imported(self):
         self.setup_meli()
-        with patch('mercadolibre.api_request',return_value=self.item(seller_id=999)):
+        with patch('tienda.mercadolibre.api_request',return_value=self.item(seller_id=999)):
             with self.assertRaises(MeliError):
                 self.ml['import_item']('MLC123456789')
         with sqlite3.connect(self.data/'practica.db') as c:
@@ -146,25 +146,25 @@ class MeliTest(unittest.TestCase):
         def refresh(path,token=None,form=None):
             self.assertEqual(form['refresh_token'],'refresh-test')
             return {'access_token':'renewed','refresh_token':'rotated','user_id':123,'expires_in':21600}
-        with patch('mercadolibre.api_request',side_effect=refresh) as api:
+        with patch('tienda.mercadolibre.api_request',side_effect=refresh) as api:
             self.assertEqual(self.ml['access_token'](),'renewed')
             self.assertEqual(self.ml['access_token'](),'renewed')
             self.assertEqual(api.call_count,1)
         self.assertEqual(self.ml['get']('refresh'),'rotated')
-        with patch('mercadolibre.api_request',side_effect=[{'results':['MLC123456789'],'scroll_id':'cursor'},{'results':[]},{'results':['MLC123456789']}]) as api:
+        with patch('tienda.mercadolibre.api_request',side_effect=[{'results':['MLC123456789'],'scroll_id':'cursor'},{'results':[]},{'results':['MLC123456789']}]) as api:
             self.ml['scan']()
             self.assertIn('scroll_id=cursor',api.call_args_list[1].args[0])
             self.assertIn('status=paused',api.call_args_list[2].args[0])
         with self.ml['state_db']() as c:
             self.assertEqual(c.execute('SELECT COUNT(*) FROM pendientes').fetchone()[0],1)
-        with patch('mercadolibre.api_request',side_effect=self.fake_api):
+        with patch('tienda.mercadolibre.api_request',side_effect=self.fake_api):
             self.ml['tick']()
         with self.ml['state_db']() as c:
             self.assertEqual(c.execute('SELECT COUNT(*) FROM pendientes').fetchone()[0],0)
 
     def test_scan_includes_additional_paused_items(self):
         self.setup_meli()
-        with patch('mercadolibre.api_request',side_effect=[{'results':['MLC123456789']},{'results':['MLC123456789','MLC987654321']}]) as api:
+        with patch('tienda.mercadolibre.api_request',side_effect=[{'results':['MLC123456789']},{'results':['MLC123456789','MLC987654321']}]) as api:
             self.ml['scan']()
             self.assertIn('status=paused',api.call_args_list[1].args[0])
         with self.ml['state_db']() as c:
@@ -173,7 +173,7 @@ class MeliTest(unittest.TestCase):
     def test_backups_links_and_no_tokens_plus_cover_copy(self):
         self.setup_meli()
         token=self.login()
-        with patch('mercadolibre.api_request',side_effect=self.fake_api):
+        with patch('tienda.mercadolibre.api_request',side_effect=self.fake_api):
             self.ml['import_item']('MLC123456789')
         html=self.client.get('/admin/portadas').get_data(as_text=True)
         self.assertIn('value="ml:1"',html)
@@ -198,7 +198,7 @@ class MeliTest(unittest.TestCase):
         self.setup_meli()
         token=self.login()
         self.client.post('/admin/producto/nuevo',data=self.values(token,nombre='Manual conservado'))
-        with patch('mercadolibre.api_request',side_effect=self.fake_api):
+        with patch('tienda.mercadolibre.api_request',side_effect=self.fake_api):
             self.ml['import_item']('MLC123456789')
         self.ml['enqueue'](['MLC123456789'])
         response=self.client.post('/admin/mercadolibre/desconectar',data={'csrf_token':token})
@@ -219,7 +219,7 @@ class MeliTest(unittest.TestCase):
         self.client.post('/admin/mercadolibre/conectar',data={'csrf_token':token})
         with self.client.session_transaction() as session:
             state=session['ml_oauth']['state']
-        with patch('mercadolibre.api_request',side_effect=[{'access_token':'new','refresh_token':'new-r','user_id':456,'expires_in':21600},{'id':456,'site_id':'MLC','nickname':'VENDEDOR_CORRECTO'}]):
+        with patch('tienda.mercadolibre.api_request',side_effect=[{'access_token':'new','refresh_token':'new-r','user_id':456,'expires_in':21600},{'id':456,'site_id':'MLC','nickname':'VENDEDOR_CORRECTO'}]):
             self.client.get('/mercadolibre/callback?state='+state+'&code=test')
         self.assertEqual(self.ml['get']('seller'),'456')
         self.assertIn('VENDEDOR_CORRECTO',self.client.get('/admin/mercadolibre').get_data(as_text=True))
@@ -235,20 +235,20 @@ class MeliTest(unittest.TestCase):
         with self.client.session_transaction() as session:
             old_oauth=dict(session['ml_oauth'])
             state=old_oauth['state']
-        with patch('mercadolibre.api_request',side_effect=[{'access_token':'wrong','refresh_token':'wrong-r','user_id':123,'expires_in':21600},{'id':123,'site_id':'MLC'}]):
+        with patch('tienda.mercadolibre.api_request',side_effect=[{'access_token':'wrong','refresh_token':'wrong-r','user_id':123,'expires_in':21600},{'id':123,'site_id':'MLC'}]):
             self.client.get('/mercadolibre/callback?state='+state+'&code=test')
         self.assertEqual(self.ml['get']('access'),'access-test')
         self.assertIn('ML_EXPECTED_SELLER_ID',self.client.get('/admin/mercadolibre').get_data(as_text=True))
         self.client.post('/admin/mercadolibre/desconectar',data={'csrf_token':token,'confirmar':'si'})
         with self.client.session_transaction() as session:
             session['ml_oauth']=old_oauth
-        with patch('mercadolibre.api_request') as api:
+        with patch('tienda.mercadolibre.api_request') as api:
             self.client.get('/mercadolibre/callback?state='+state+'&code=test')
             api.assert_not_called()
         self.assertEqual(self.ml['get']('refresh'),'')
 
     def test_change_account_waits_for_worker_instead_of_racing(self):
-        from respaldos import StorageLock
+        from tienda.respaldos import StorageLock
         self.setup_meli()
         token=self.login()
         with StorageLock(self.data/'.mercadolibre_operation.lock').acquire():

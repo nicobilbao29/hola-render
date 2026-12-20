@@ -10,8 +10,8 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from flask import Blueprint, Response, flash, redirect, render_template, request, url_for
-import mercadolibre as meli
-from respaldos import StorageLock
+from tienda import mercadolibre as meli
+from tienda.respaldos import StorageLock
 
 
 def install(app, db, private):
@@ -88,7 +88,7 @@ def install(app, db, private):
         status=request.args.get('status','')
         if status not in ('active','paused','closed'): status=''
         products=rows(q=q,page=page,status=status)
-        from editor_ml import fingerprint
+        from tienda.editor_ml import fingerprint
         seller=ml['get']('seller')
         for product in products:
             product['status_version']=fingerprint(seller,product['item_id'],'status',product['estado'])
@@ -97,7 +97,7 @@ def install(app, db, private):
     @bp.get('/admin/inventario/excel')
     @private
     def export_excel():
-        from excel_reportes import MIME
+        from tienda.excel_reportes import MIME
         if not ml['get']('seller'):
             flash('Conecta Mercado Libre antes de descargar el inventario.','error')
             return redirect(url_for('inventario.dashboard'))
@@ -133,14 +133,14 @@ def install(app, db, private):
         if item_id and not result: return {'error':'Publicación no vinculada.'},404
         return {'productos':result[:100],'pagina':page,'hay_mas':len(result)>100,'fuente':'espejo_local_de_mercado_libre'}
 
-    from editor_ml import install_editor
+    from tienda.editor_ml import install_editor
     install_editor(bp, app, ml, data, rows, private)
     app.register_blueprint(bp)
 
 
 def build_inventory_excel(products):
     """Exporta el espejo completo, con IDs como texto y cantidades numéricas."""
-    from excel_reportes import NS, REL, STYLES, cell
+    from tienda.excel_reportes import NS, REL, STYLES, cell
     root=Element('worksheet',xmlns=NS)
     view=SubElement(SubElement(root,'sheetViews'),'sheetView',workbookViewId='0')
     SubElement(view,'pane',ySplit='4',topLeftCell='A5',activePane='bottomLeft',state='frozen')

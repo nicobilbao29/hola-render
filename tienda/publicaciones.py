@@ -8,8 +8,8 @@ from pathlib import Path
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 from flask import abort, flash, redirect, render_template, request, url_for
-from mercadolibre import photo_url
-from respaldos import StorageLock
+from tienda.mercadolibre import photo_url
+from tienda.respaldos import StorageLock
 
 ZONE=ZoneInfo('America/Santiago')
 TABLES={

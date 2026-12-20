@@ -19,8 +19,8 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
-from imagenes import SinRedirecciones
-from respaldos import StorageLock
+from tienda.imagenes import SinRedirecciones
+from tienda.respaldos import StorageLock
 
 ITEM = re.compile(r'MLC[0-9]{6,20}')
 API = 'https://api.mercadolibre.com'

@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
-from imagenes import guardar_foto
+from tienda.imagenes import guardar_foto
 
 MAX_ZIP = 100 * 1024 * 1024
 MAX_EXPANDED = 300 * 1024 * 1024
@@ -101,7 +101,7 @@ def read_catalog(database):
             raise ValueError('La base contiene estructuras no compatibles con este catálogo.')
         if connection.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
             raise ValueError('La base de datos está dañada.')
-        from reportes import TABLES
+        from tienda.reportes import TABLES
         rows = {}
         for table, columns in {**COLUMNS, **TABLES}.items():
             if table in TABLES and not connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():
@@ -180,7 +180,7 @@ def validate_rows(rows):
     remote_ids, remote_counts = set(), {}
     for photo in rows.get('catalogo_ml_fotos', []):
         try:
-            from mercadolibre import photo_url
+            from tienda.mercadolibre import photo_url
             valid_url = photo_url(photo['url']) == photo['url'] and len(photo['url']) <= 2000
         except (ValueError,TypeError):
             valid_url = False
@@ -193,7 +193,7 @@ def validate_rows(rows):
     for r in rows.get('catalogo_ml_clasificacion',[]):
         if r['item_id'] not in linked_ids or not isinstance(r['seller_id'],str) or not re.fullmatch(r'[0-9]{1,25}',r['seller_id']) or r['auto_categoria_id'] not in ids or type(r['manual']) is not int or r['manual'] not in (0,1) or not text(r['categoria_ml'],30) or (r['categoria_ml'] and not re.fullmatch(r'MLC[0-9]{1,20}',r['categoria_ml'])) or not text(r['ruta_ml'],1000) or r['origen'] not in ('manual','titulo','mercadolibre','pendiente') or not text(r['actualizado'],64,1):
             raise ValueError('La clasificación automática del respaldo no es válida.')
-    from reportes import validate_backup
+    from tienda.reportes import validate_backup
     validate_backup(rows)
     config = {r['clave']:r['valor'] for r in rows['catalogo_configuracion']}
     if set(config) != {'nombre','descripcion','whatsapp'} or len(config) != len(rows['catalogo_configuracion']) or not text(config['nombre'],60,1) or not text(config['descripcion'],220) or not isinstance(config['whatsapp'],str) or (config['whatsapp'] and not re.fullmatch(r'[1-9][0-9]{7,14}',config['whatsapp'])):
@@ -317,7 +317,7 @@ def apply_review(database, data, token):
                 shutil.copyfileobj(source,target)
         conn.execute('BEGIN IMMEDIATE')
         original_files = [r[0] for r in conn.execute('SELECT archivo FROM catalogo_fotos UNION SELECT archivo FROM catalogo_portadas')]
-        from reportes import TABLES
+        from tienda.reportes import TABLES
         financial_order=('negocio_ventas','negocio_lineas','negocio_envios','negocio_costos','negocio_gastos','catalogo_metricas','negocio_envio_detalle','negocio_flex_cargos','negocio_flex_control','negocio_publicaciones','negocio_publicacion_fotos')
         for table in reversed(financial_order):
             if table in rows:

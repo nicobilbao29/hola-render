@@ -5,7 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlencode
 from flask import abort, flash, redirect, render_template, request, url_for
-from respaldos import StorageLock
+from tienda.respaldos import StorageLock
 
 TABLES={
  'negocio_envio_detalle':('seller_id','id','tipo','cliente','bruto','bonificacion_info','repartidor','actualizado'),
