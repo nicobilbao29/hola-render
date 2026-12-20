@@ -112,3 +112,23 @@ document.querySelectorAll('[data-label-form]').forEach(form => {
   labels.forEach(input => input.addEventListener('change', sync));
   sync();
 });
+
+// Compartir producto (panel admin): copiar link y menú nativo del celular.
+document.querySelectorAll('[data-share-root]').forEach(root => {
+  const url = root.dataset.shareUrl;
+  const copy = root.querySelector('[data-share-copy]');
+  const native = root.querySelector('[data-share-native]');
+  copy?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      copy.textContent = '¡Copiado!';
+    } catch {
+      window.prompt('Copia el link:', url);
+    }
+    setTimeout(() => { copy.textContent = 'Copiar link'; }, 2000);
+  });
+  if (native && navigator.share) {
+    native.hidden = false;
+    native.addEventListener('click', () => navigator.share({ title: root.dataset.shareText, text: root.dataset.shareText, url }).catch(() => {}));
+  }
+});

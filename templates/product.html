@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% from '_share.html' import share_buttons with context %}
 {% set meta_description = product.descripcion or (product.nombre ~ ' en ' ~ config.nombre ~ '. Consulta disponibilidad y compra directamente.') %}
 {% set og_image = photo_abs(photos[0].archivo) if photos else None %}
 {% block title %}{{ product.nombre }} · {{ config.nombre }}{% endblock %}
@@ -38,7 +39,7 @@
   <ul class="trust-list">{% if wa %}<li>Te respondemos por WhatsApp: tallas, medidas y stock</li>{% endif %}{% if product.enlace_ml %}<li>También puedes comprar con la protección de Mercado Libre</li>{% endif %}<li>El envío se coordina antes de despachar</li></ul>
   {% if product.descripcion %}<div class="description"><h2>Descripción</h2>{{ product.descripcion }}</div>{% endif %}
   {% if payments_enabled %}<p class="purchase-note">El pago directo no descuenta ni reserva stock automáticamente. Confirmaremos disponibilidad antes de despachar.</p>{% endif %}
-  {% if is_admin %}<a class="text-link" href="{{ url_for('edit',product_id=product.id) }}">Editar producto →</a>{% endif %}
+  {% if is_admin %}<div class="admin-box">{{ share_buttons(product) }}<a class="text-link" href="{{ url_for('edit',product_id=product.id) }}">Editar producto →</a></div>{% endif %}
 </section>
 </div>
 {% if related %}<section class="related"><div class="section-heading"><div><p class="eyebrow">MÁS DE {{ product.categoria }}</p><h2>También te puede gustar<span>.</span></h2></div></div>

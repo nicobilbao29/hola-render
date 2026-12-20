@@ -43,6 +43,17 @@ class SeoTest(unittest.TestCase):
         html = self.client.get('/catalogo').get_data(as_text=True)
         self.assertIn('class="admin-link" href="/admin">Ingresar', html)
 
+    def test_admin_sees_share_links_customers_do_not(self):
+        public = self.client.get('/catalogo/producto/1').get_data(as_text=True)
+        self.assertNotIn('data-share-root', public)
+        with self.client.session_transaction() as session:
+            session['admin'] = True
+        html = self.client.get('/admin').get_data(as_text=True)
+        self.assertIn('https://wa.me/?text=', html)
+        self.assertIn('facebook.com/sharer/sharer.php?u=http', html)
+        self.assertIn('%2Fcatalogo%2Fproducto%2F1', html)
+        self.assertIn('Publícalo para compartir', html)
+
 
 if __name__ == '__main__':
     unittest.main()

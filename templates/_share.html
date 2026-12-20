@@ -1,0 +1,11 @@
+{% macro share_buttons(p, compact=false) -%}
+{%- set url = absolute(url_for('product', product_id=p.id)) -%}
+{%- set text = p.nombre ~ ' — ' ~ (p.precio|clp) ~ '\n' ~ url -%}
+<div class="share{{ ' share-compact' if compact }}" data-share-root data-share-url="{{ url }}" data-share-text="{{ p.nombre }} — {{ p.precio|clp }}">
+  {% if not compact %}<span class="share-label">Compartir con un cliente</span>{% endif %}
+  <a class="share-btn share-wa" href="https://wa.me/?{{ {'text': text}|urlencode }}" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+  <a class="share-btn share-fb" href="https://www.facebook.com/sharer/sharer.php?{{ {'u': url}|urlencode }}" target="_blank" rel="noopener noreferrer">Facebook</a>
+  <button type="button" class="share-btn share-copy" data-share-copy>Copiar link</button>
+  <button type="button" class="share-btn share-native" data-share-native hidden>Más…</button>
+</div>
+{%- endmacro %}
