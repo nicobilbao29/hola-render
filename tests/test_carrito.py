@@ -67,6 +67,22 @@ class CartCheckoutTest(Base):
         with sqlite3.connect(self.app.config['DATABASE']) as conn:
             self.assertEqual(conn.execute('SELECT monto,cliente_nombre FROM catalogo_pagos').fetchone(), (29980, 'Ana'))
 
+    def test_admin_test_payment_charges_100(self):
+        with self.client.session_transaction() as session:
+            session['admin'] = True
+        html = self.client.get('/catalogo').get_data(as_text=True)
+        token = re.search(r'name="csrf_token" value="([^"]+)"', html).group(1)
+        with patch('pagos.requests.post', return_value=self.mp_response()) as post:
+            self.client.post('/carrito/pagar', data={'csrf_token': token, 'items': json.dumps([{'id': 1, 'qty': 2}]), 'prueba': 'si'})
+        self.assertEqual(post.call_args.kwargs['json']['items'][0]['unit_price'], 100.0)
+
+    def test_customer_cannot_use_test_price(self):
+        with patch('pagos.requests.post', return_value=self.mp_response()) as post:
+            html = self.client.get('/catalogo').get_data(as_text=True)
+            token = re.search(r'name="csrf_token" value="([^"]+)"', html).group(1)
+            self.client.post('/carrito/pagar', data={'csrf_token': token, 'items': json.dumps([{'id': 1, 'qty': 1}]), 'prueba': 'si'})
+        self.assertEqual(post.call_args.kwargs['json']['items'][0]['unit_price'], 14990.0)
+
     def test_quantity_over_stock_is_rejected(self):
         with patch('pagos.requests.post') as post:
             response = self.checkout([{'id': 1, 'qty': 4}])

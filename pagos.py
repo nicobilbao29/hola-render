@@ -39,6 +39,9 @@ def payments_ready():
     return all(payment_checks().values())
 
 
+TEST_CART_AMOUNT = 100  # Cobro total de una compra de prueba hecha por el administrador.
+
+
 def install(app, db, limiter):
     bp = Blueprint('payments', __name__)
     with db() as conn:
@@ -274,6 +277,9 @@ def install(app, db, limiter):
                 total = sum(q * price for _, _, q, price in lines)
                 count = sum(q for _, _, q, _ in lines)
                 title = lines[0][1] if len(lines) == 1 else f'Carrito: {count} productos'
+                test = bool(session.get('admin')) and request.form.get('prueba') == 'si'
+                if test:
+                    total, title = TEST_CART_AMOUNT, 'Prueba de pago: ' + title
                 conn.execute(
                     'INSERT INTO catalogo_pagos (id,producto_id,producto_nombre,cantidad,monto,cliente_nombre,cliente_comuna) VALUES (?,?,?,?,?,?,?)',
                     (order_id, lines[0][0], title, count, total, name, comuna))
@@ -284,6 +290,8 @@ def install(app, db, limiter):
             return redirect(back)
         mp_items = [{'id': str(pid), 'title': nombre[:250], 'quantity': qty, 'currency_id': 'CLP', 'unit_price': float(price)}
                     for pid, nombre, qty, price in lines]
+        if test:
+            mp_items = [{'id': 'prueba', 'title': title[:250], 'quantity': 1, 'currency_id': 'CLP', 'unit_price': float(total)}]
         return send_preference(order_id, mp_items, back)
 
     @bp.post('/mercadopago/notificaciones')

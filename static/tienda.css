@@ -227,3 +227,5 @@ body.cart-open{overflow:hidden}
 @media(max-width:680px){.cart-toggle{width:38px;height:38px}}
 .cart-form{display:grid;gap:10px}
 .cart-alt{border:0;background:none;color:var(--wa);font-weight:600;font-size:13px;text-decoration:underline;text-underline-offset:3px;padding:4px}
+.cart-foot .cart-test{display:flex;gap:8px;align-items:flex-start;font-weight:500;background:#fff6db;border:1px solid #f3d58a;border-radius:10px;padding:10px 12px}
+.cart-test input{margin-top:3px;accent-color:var(--accent)}

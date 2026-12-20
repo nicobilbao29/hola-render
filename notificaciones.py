@@ -11,7 +11,8 @@ def configured():
 
 
 def sale_message(order, items, payer=None):
-    lines = [f"🛒 Nueva venta pagada: ${order['monto']:,}".replace(',', '.')]
+    test = order['producto_nombre'].startswith('Prueba de pago')
+    lines = [f"{'🧪 PRUEBA — ' if test else '🛒 '}Nueva venta pagada: ${order['monto']:,}".replace(',', '.')]
     lines += [f"• {i['cantidad']} x {i['nombre']} (CAT-{i['producto_id']:04d})" for i in items]
     name = order['cliente_nombre'] or ' '.join(filter(None, [(payer or {}).get('first_name'), (payer or {}).get('last_name')]))
     if name:
