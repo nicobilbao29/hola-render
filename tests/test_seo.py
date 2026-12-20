@@ -1,3 +1,4 @@
+import gc
 import json
 import re
 import sqlite3
@@ -9,7 +10,7 @@ from app import create_app
 
 class SeoTest(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
+        self.temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # Windows: SQLite puede seguir abierto un instante
         self.app = create_app(dict(TESTING=True, DATA_DIR=self.temp.name, SECRET_KEY='tests'))
         self.client = self.app.test_client()
         with sqlite3.connect(self.app.config['DATABASE']) as conn:
@@ -17,6 +18,7 @@ class SeoTest(unittest.TestCase):
             conn.execute("INSERT INTO catalogo_productos(nombre,precio,stock,categoria_id,activo) VALUES ('Oculto',1000,1,1,0)")
 
     def tearDown(self):
+        gc.collect()
         self.temp.cleanup()
 
     def test_product_has_meta_and_valid_json_ld(self):

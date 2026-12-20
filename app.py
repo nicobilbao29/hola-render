@@ -115,7 +115,7 @@ def create_app(test_config=None):
                 actual = request.form.get('csrf_token', '')
                 if not expected or not secrets.compare_digest(actual, expected):
                     abort(400, 'La sesión venció. Recarga la página y vuelve a intentarlo.')
-        if (request.method == 'POST' and request.endpoint not in ('meli.disconnect','reportes.sync','reportes.labels_refresh','reportes.labels_print','inventario.change','inventario.save_publication','payments.pay','payments.pay_cart')) or request.endpoint == 'backup':
+        if (request.method == 'POST' and request.endpoint not in ('meli.disconnect','reportes.sync','reportes.labels_refresh','reportes.labels_print','inventario.change','inventario.save_publication','payments.pay','payments.pay_cart','despachos.create','despachos.refresh','pedidos.verify')) or request.endpoint == 'backup':
             try:
                 g.storage_lock = StorageLock(data / '.catalogo.lock').acquire()
             except TimeoutError:
@@ -575,6 +575,10 @@ def create_app(test_config=None):
     install_payments(app, db, limiter)
     from tienda.seo import install as install_seo
     install_seo(app, db)
+    from tienda.despachos import install as install_despachos
+    install_despachos(app, db, private)
+    from tienda.pedidos import install as install_pedidos
+    install_pedidos(app, db, private)
     return app
 
 

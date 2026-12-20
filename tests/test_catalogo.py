@@ -1,3 +1,4 @@
+import gc
 import io
 import re
 import sqlite3
@@ -21,7 +22,7 @@ def image(color='red'):
 
 class CatalogTest(unittest.TestCase):
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
+        self.temp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)  # Windows: SQLite puede seguir abierto un instante
         self.data = Path(self.temp.name)
         with sqlite3.connect(self.data / 'practica.db') as conn:
             conn.execute('CREATE TABLE personas(id INTEGER PRIMARY KEY,nombre TEXT)')
@@ -31,6 +32,7 @@ class CatalogTest(unittest.TestCase):
         self.client = self.app.test_client()
 
     def tearDown(self):
+        gc.collect()
         self.temp.cleanup()
 
     def token(self, path='/admin/login'):

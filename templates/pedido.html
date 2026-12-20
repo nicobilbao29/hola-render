@@ -1,0 +1,32 @@
+{% extends 'admin_base.html' %}{% block admin_title %}Pedido YP-{{ order.id[:10]|upper }}{% endblock %}{% block admin_content %}
+<a class="text-link" href="{{ url_for('pedidos.page') }}">← Volver a pedidos</a>
+<div class="order-detail">
+<section class="panel">
+  <h2>Productos</h2>
+  <table><tbody>{% for i in items %}<tr><td>{{ i.cantidad }} ×</td><td style="white-space:normal">{{ i.nombre }} <small class="admin-hint">CAT-{{ '%04d'|format(i.producto_id) }}</small></td><td>{{ (i.cantidad * i.precio)|clp }}</td></tr>{% endfor %}</tbody></table>
+  <dl class="order-amounts">
+    <dt>Subtotal</dt><dd>{{ subtotal|clp }}</dd>
+    {% if order.descuento %}<dt>Descuento compra directa</dt><dd>-{{ order.descuento|clp }}</dd>{% endif %}
+    {% if order.envio_costo %}<dt>Envío</dt><dd>{{ order.envio_costo|clp }}</dd>{% endif %}
+    <dt><b>Total cobrado</b></dt><dd><b>{{ order.monto|clp }}</b>{% if order.producto_nombre.startswith('Prueba de pago') %} <small class="status">Prueba</small>{% endif %}</dd>
+  </dl>
+</section>
+<section class="panel">
+  <h2>Cliente y envío</h2>
+  {% if order.envio_direccion %}<p><b>{{ order.cliente_nombre }} {{ order.cliente_apellido }}</b><br>{{ order.envio_direccion }}, {{ order.cliente_comuna }}{% if order.envio_indicaciones %}<br><small class="admin-hint">{{ order.envio_indicaciones }}</small>{% endif %}</p>
+  <p>{% if order.envio_telefono %}📞 <a href="tel:{{ order.envio_telefono }}">{{ order.envio_telefono }}</a>{% endif %}{% if order.envio_email %}<br>✉ <a href="mailto:{{ order.envio_email }}">{{ order.envio_email }}</a>{% endif %}</p>
+  {% else %}<p class="admin-hint">Este pedido no tiene datos de envío.</p>{% endif %}
+  <p class="admin-hint">Despacho: {{ order.envio_estado or 'sin crear' }} · <a class="text-link" href="{{ url_for('despachos.page') }}">Ir a Despachos →</a></p>
+</section>
+<section class="panel">
+  <h2>Pago</h2>
+  <p><span class="ship-status {{ 'ok' if order.estado == 'aprobado' else '' }}">{{ estados.get(order.estado, order.estado) }}</span></p>
+  <p class="admin-hint">Creado {{ order.fecha_creacion[:16] }} · actualizado {{ order.fecha_actualizacion[:16] }}{% if order.mp_pago_id %}<br>ID de pago Mercado Pago: <b>{{ order.mp_pago_id }}</b>{% endif %}</p>
+  <form method="post" action="{{ url_for('pedidos.verify', order_id=order.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button outline small">Verificar en Mercado Pago</button></form>
+</section>
+{% if order.estado == 'aprobado' %}<section class="panel">
+  <h2>Preparación</h2>
+  <div class="ship-actions">{% for key, label in preparacion.items() %}<form method="post" action="{{ url_for('pedidos.set_stage', order_id=order.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button name="preparacion" value="{{ key }}" class="button small {{ 'dark' if order.preparacion == key else 'outline' }}">{{ label }}</button></form>{% endfor %}</div>
+</section>{% endif %}
+</div>
+{% endblock %}

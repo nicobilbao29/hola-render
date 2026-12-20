@@ -53,6 +53,7 @@
         <h2>Detalle de la compra</h2>
         {% for i in items %}<div class="payment-row"><span>{{ i.cantidad }} ×</span><strong>{{ i.nombre }}</strong></div>{% endfor %}
         {% if order.descuento %}<div class="payment-row"><span>Descuento compra directa</span><strong>-{{ order.descuento|clp }}</strong></div>{% endif %}
+        {% if order.envio_costo %}<div class="payment-row"><span>Envío</span><strong>{{ order.envio_costo|clp }}</strong></div>{% endif %}
         <div class="payment-row payment-total"><span>Total</span><strong>{{ order.monto|clp }} CLP</strong></div>
       </div>
       <div class="payment-reference"><span>Código de compra</span><code>{{ order.id[:10]|upper }}</code></div>

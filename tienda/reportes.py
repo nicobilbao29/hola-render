@@ -1,3 +1,4 @@
+from contextlib import closing
 """Estadísticas propias y gestión económica. Nunca escribe en Mercado Libre."""
 import csv
 import hashlib
@@ -863,7 +864,7 @@ def install(app,db,private,wa_link,limiter):
         today=datetime.now(ZONE).date().isoformat(); metric_key=hashlib.sha256(f'{today}|{kind}|{product_id}|{detail}'.encode()).hexdigest()
         try:
             with StorageLock(data/'.catalogo.lock').acquire(timeout=0.05):
-                with sqlite3.connect(app.config['DATABASE'],timeout=0.1) as c:
+                with closing(sqlite3.connect(app.config['DATABASE'],timeout=0.1)) as c, c:
                     c.execute('''INSERT INTO catalogo_metricas VALUES (?,?,?,?,?,1) ON CONFLICT(clave) DO UPDATE SET cantidad=cantidad+1''',(metric_key,today,kind,product_id,detail))
         except (OSError,sqlite3.Error,TimeoutError): pass  # La navegación nunca depende de las métricas.
 

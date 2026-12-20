@@ -19,6 +19,10 @@
   const discountOf = sub => discountMin && sub >= discountMin ? Math.floor(sub * discountRate / 100) : 0;
   const promo = root.querySelector('[data-cart-promo]');
   const discountRow = root.querySelector('[data-cart-discount-row]');
+  const shipFee = Number(root.dataset.shipFee) || 0;
+  const shipFree = Number(root.dataset.shipFree) || 0;
+  const shipOf = amount => shipFree && amount >= shipFree ? 0 : shipFee;
+  const shipEl = root.querySelector('[data-cart-shipping]');
 
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch { return []; } };
   const save = items => { try { localStorage.setItem(KEY, JSON.stringify(items)); } catch {} render(); };
@@ -36,7 +40,9 @@
     empty.hidden = items.length > 0;
     footer.hidden = items.length === 0;
     const discount = discountOf(total);
-    totalEl.textContent = clp(total - discount);
+    const ship = shipEl ? shipOf(total - discount) : 0;
+    totalEl.textContent = clp(total - discount + ship);
+    if (shipEl) shipEl.textContent = ship ? clp(ship) : 'Gratis';
     if (discountRow) {
       discountRow.hidden = !discount;
       root.querySelector('[data-cart-discount]').textContent = '-' + clp(discount);

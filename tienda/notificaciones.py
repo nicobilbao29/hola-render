@@ -14,11 +14,16 @@ def sale_message(order, items, payer=None):
     test = order['producto_nombre'].startswith('Prueba de pago')
     lines = [f"{'🧪 PRUEBA — ' if test else '🛒 '}Nueva venta pagada: ${order['monto']:,}".replace(',', '.')]
     lines += [f"• {i['cantidad']} x {i['nombre']} (CAT-{i['producto_id']:04d})" for i in items]
-    name = order['cliente_nombre'] or ' '.join(filter(None, [(payer or {}).get('first_name'), (payer or {}).get('last_name')]))
+    keys = order.keys()
+    name = ' '.join(filter(None, [order['cliente_nombre'], order['cliente_apellido'] if 'cliente_apellido' in keys else '']))
+    name = name or ' '.join(filter(None, [(payer or {}).get('first_name'), (payer or {}).get('last_name')]))
     if name:
         lines.append(f'Cliente: {name}')
-    if order['cliente_comuna']:
-        lines.append(f"Comuna: {order['cliente_comuna']}")
+    address = ', '.join(filter(None, [order['envio_direccion'] if 'envio_direccion' in keys else '', order['cliente_comuna']]))
+    if address:
+        lines.append(f'Envío: {address}')
+    if 'envio_telefono' in keys and order['envio_telefono']:
+        lines.append(f"Teléfono: {order['envio_telefono']}")
     if (payer or {}).get('email'):
         lines.append(f"Email: {payer['email']}")
     if order['descuento']:

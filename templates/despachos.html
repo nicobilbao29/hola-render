@@ -1,0 +1,32 @@
+{% extends 'admin_base.html' %}{% block admin_title %}Despachos{% endblock %}{% block admin_content %}
+{% if not ready %}<div class="message error">TrackingTech no está configurado. Agrega en Render <code>TRACKING_EMAIL</code>, <code>TRACKING_PASSWORD</code> y <code>TRACKING_CUSTOMER_ID</code>. Mientras tanto no se crea ningún envío.</div>{% endif %}
+<details class="panel ship-rules"><summary><b>Reglas de envío</b> · {{ shipping.comunas|length }} comunas · tarifa {{ shipping.tarifa|clp }}{% if shipping.gratis_desde %} · gratis desde {{ shipping.gratis_desde|clp }}{% endif %} · corte {{ shipping.hora_corte }}</summary>
+<form class="form-panel" method="post" action="{{ url_for('despachos.rules') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<p class="admin-hint">Marca solo las comunas que cubre Ecourier/TrackingTech. El cliente no puede pagar con otra comuna.</p>
+<div class="ship-comunas">{% for c in comunas_rm %}<label><input type="checkbox" name="comunas" value="{{ c }}" {% if c in shipping.comunas %}checked{% endif %}> {{ c }}</label>{% endfor %}</div>
+<div class="form-row"><label>Tarifa de envío (CLP)<input name="tarifa" type="number" min="0" value="{{ shipping.tarifa }}"></label>
+<label>Envío gratis desde (0 = nunca)<input name="gratis_desde" type="number" min="0" value="{{ shipping.gratis_desde }}"></label>
+<label>Hora de corte<input name="hora_corte" type="time" value="{{ shipping.hora_corte }}"></label></div>
+<button class="button dark small">Guardar reglas</button></form></details>
+<p class="admin-hint">Ventas pagadas en tu página. El envío se crea solo en TrackingTech cuando Mercado Pago aprueba el pago y el cliente ingresó sus datos. Si falló, usa <b>Actualizar estado</b> antes de reintentar, para no duplicarlo.</p>
+<div class="panel table-scroll"><table>
+<thead><tr><th>Pedido</th><th>Cliente</th><th>Dirección</th><th>Total</th><th>Envío</th><th>Acciones</th></tr></thead>
+<tbody>{% for o in orders %}{% set st = o.envio_estado %}
+<tr>
+  <td><b>{{ seller_code(o) }}</b><small class="admin-hint" style="display:block">{{ o.fecha_actualizacion[:16] }}</small>{% if o.producto_nombre.startswith('Prueba de pago') %}<small class="status">Prueba</small>{% endif %}</td>
+  <td>{{ o.cliente_nombre }} {{ o.cliente_apellido }}<small class="admin-hint" style="display:block">{{ o.envio_telefono }}</small></td>
+  <td style="white-space:normal;min-width:200px">{% if o.envio_direccion %}{{ o.envio_direccion }}, {{ o.cliente_comuna }}{% if o.envio_indicaciones %}<small class="admin-hint" style="display:block">{{ o.envio_indicaciones }}</small>{% endif %}{% else %}<small class="admin-hint">Sin datos de envío · no se despacha</small>{% endif %}</td>
+  <td>{{ o.monto|clp }}{% if o.envio_costo %}<small class="admin-hint" style="display:block">envío {{ o.envio_costo|clp }}</small>{% endif %}</td>
+  <td>{% if not st %}<span class="ship-status">{{ 'Pendiente' if o.envio_direccion else '—' }}</span>
+      {% elif st == 'error' %}<span class="ship-status err" title="{{ o.envio_error }}">Error</span><small class="admin-hint" style="display:block;white-space:normal;max-width:220px">{{ o.envio_error }}</small>
+      {% elif st == 'enviando' %}<span class="ship-status">Enviando…</span>
+      {% else %}<span class="ship-status ok">{{ estados.get(st, 'Creado' if st == 'creado' else st) }}</span>{% if o.envio_tracking %}<small class="admin-hint" style="display:block">{{ o.envio_tracking }}</small>{% endif %}{% endif %}</td>
+  <td><div class="ship-actions">
+    {% if o.envio_direccion and st in ('', 'error') %}<form method="post" action="{{ url_for('despachos.create', order_id=o.id) }}" data-confirm="¿Crear el envío en TrackingTech para {{ o.cliente_nombre }}?"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button dark small">{{ 'Reintentar envío' if st == 'error' else 'Crear envío' }}</button></form>{% endif %}
+    {% if st and st != 'enviando' %}<form method="post" action="{{ url_for('despachos.refresh', order_id=o.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button outline small">Actualizar estado</button></form>{% endif %}
+    {% if st and st not in ('error', 'enviando') %}<a class="button outline small" href="{{ url_for('despachos.label', order_id=o.id, tipo='termica') }}">Etiqueta térmica ↓</a><a class="button outline small" href="{{ url_for('despachos.label', order_id=o.id) }}">Etiqueta A4 ↓</a>{% endif %}
+  </div></td>
+</tr>
+{% else %}<tr><td colspan="6">Aún no hay ventas pagadas en tu página.</td></tr>{% endfor %}</tbody>
+</table></div>
+{% endblock %}

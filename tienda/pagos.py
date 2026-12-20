@@ -10,6 +10,7 @@ import requests
 from flask import (Blueprint, abort, current_app, flash, redirect, render_template,
                    render_template_string, request, session, url_for)
 from tienda.notificaciones import notify_sale, sale_message
+from tienda.despachos import shipping_cost, shipping_data, shipping_rules
 
 
 def public_base_url():
@@ -130,7 +131,31 @@ def install(app, db, limiter):
                 items = order_items(conn, order)
         if first:
             notify_sale(sale_message(order, items, payment.get('payer')))
+            if current_app.extensions.get('despachos'):
+                current_app.extensions['despachos']['on_paid'](order)
         return True
+
+    def check_order(order_id):
+        """Vuelve a consultar en Mercado Pago el último pago de una orden (por si no llegó la notificación)."""
+        with db() as conn:
+            order = conn.execute('SELECT mp_pago_id FROM catalogo_pagos WHERE id=?', (order_id,)).fetchone()
+        if order is None:
+            return False
+        payment_id = order['mp_pago_id']
+        if not payment_id:
+            token = os.environ.get('MERCADOPAGO_ACCESS_TOKEN', '').strip()
+            try:
+                response = requests.get('https://api.mercadopago.com/v1/payments/search',
+                                        params={'external_reference': order_id, 'sort': 'date_created', 'criteria': 'desc'},
+                                        headers={'Authorization': f'Bearer {token}'}, timeout=20)
+                response.raise_for_status()
+                results = response.json().get('results') or []
+            except (requests.RequestException, ValueError, AttributeError):
+                return False
+            if not results:
+                return False
+            payment_id = str(results[0].get('id', ''))
+        return bool(payment_id) and sync_payment(payment_id)
 
     def order_items(conn, order):
         rows = conn.execute('SELECT * FROM catalogo_pago_items WHERE pago_id=?', (order['id'],)).fetchall()
@@ -267,8 +292,7 @@ def install(app, db, limiter):
             return redirect(back)
         try:
             wanted = parse_cart(request.form.get('items'))
-            name = request.form.get('cliente_nombre', '').strip()[:60]
-            comuna = request.form.get('cliente_comuna', '').strip()[:60]
+            envio = shipping_data(request.form)
             order_id = os.urandom(16).hex()
             with db() as conn:
                 marks = ','.join('?' * len(wanted))
@@ -280,19 +304,25 @@ def install(app, db, limiter):
                     if p is None or p['precio'] < 1 or p['stock'] < qty:
                         raise ValueError(f"{p['nombre'] if p else 'Un producto'} ya no tiene stock suficiente. Revisa tu carrito.")
                     lines.append((pid, p['nombre'], qty, p['precio']))
+                rules = shipping_rules(conn)
+                if envio['cliente_comuna'] not in rules['comunas']:
+                    raise ValueError(f"Por ahora no despachamos a {envio['cliente_comuna']}. Elige una comuna de la lista.")
                 subtotal = sum(q * price for _, _, q, price in lines)
                 discount = cart_discount(subtotal)
-                total = subtotal - discount
+                shipping = shipping_cost(rules, subtotal - discount)
+                total = subtotal - discount + shipping
                 count = sum(q for _, _, q, _ in lines)
                 title = lines[0][1] if len(lines) == 1 else f'Carrito: {count} productos'
                 if discount:
                     title += f' ({DISCOUNT_RATE}% dcto. compra directa)'
+                if shipping:
+                    title += ' + envío'
                 test = bool(session.get('admin')) and request.form.get('prueba') == 'si'
                 if test:
                     total, title = TEST_CART_AMOUNT, 'Prueba de pago: ' + title
-                conn.execute(
-                    'INSERT INTO catalogo_pagos (id,producto_id,producto_nombre,cantidad,monto,cliente_nombre,cliente_comuna,descuento) VALUES (?,?,?,?,?,?,?,?)',
-                    (order_id, lines[0][0], title, count, total, name, comuna, discount))
+                fields = {'id': order_id, 'producto_id': lines[0][0], 'producto_nombre': title, 'cantidad': count,
+                          'monto': total, 'descuento': discount, 'envio_costo': shipping, **envio}
+                conn.execute(f"INSERT INTO catalogo_pagos ({','.join(fields)}) VALUES ({','.join('?' * len(fields))})", tuple(fields.values()))
                 conn.executemany('INSERT INTO catalogo_pago_items VALUES (?,?,?,?,?)',
                                  [(order_id, pid, nombre, qty, price) for pid, nombre, qty, price in lines])
         except ValueError as error:
@@ -300,6 +330,8 @@ def install(app, db, limiter):
             return redirect(back)
         mp_items = [{'id': str(pid), 'title': nombre[:250], 'quantity': qty, 'currency_id': 'CLP', 'unit_price': float(price)}
                     for pid, nombre, qty, price in lines]
+        if shipping:
+            mp_items.append({'id': 'envio', 'title': f"Envío a {envio['cliente_comuna']}", 'quantity': 1, 'currency_id': 'CLP', 'unit_price': float(shipping)})
         if test or discount:
             # Mercado Pago no admite líneas negativas: el descuento va como un único ítem por el total.
             mp_items = [{'id': 'prueba' if test else 'carrito', 'title': title[:250], 'quantity': 1, 'currency_id': 'CLP', 'unit_price': float(total)}]
@@ -329,6 +361,8 @@ def install(app, db, limiter):
         if order is None:
             abort(404)
         return render_template('payment_result.html', order=order, items=items)
+
+    app.extensions['pagos'] = {'check': check_order, 'items': order_items}
 
     @app.context_processor
     def discount_context():

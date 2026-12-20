@@ -3,7 +3,7 @@
 {%- endmacro %}
 
 {% macro cart_drawer() -%}
-<div class="cart" data-cart data-phone="{{ config.whatsapp }}" data-discount-min="{{ discount.min if payments_enabled else 0 }}" data-discount-rate="{{ discount.rate }}" hidden>
+<div class="cart" data-cart data-phone="{{ config.whatsapp }}" data-discount-min="{{ discount.min if payments_enabled else 0 }}" data-discount-rate="{{ discount.rate }}" data-ship-fee="{{ shipping.tarifa if payments_enabled else 0 }}" data-ship-free="{{ shipping.gratis_desde }}" hidden>
   <div class="cart-backdrop" data-cart-close></div>
   <aside class="cart-panel" role="dialog" aria-modal="true" aria-labelledby="cart-title" tabindex="-1">
     <header class="cart-head"><h2 id="cart-title">Tu carrito</h2><button type="button" class="cart-x" data-cart-close aria-label="Cerrar carrito">×</button></header>
@@ -12,13 +12,21 @@
     <footer class="cart-foot" data-cart-footer hidden>
       {% if payments_enabled %}<p class="cart-promo" data-cart-promo></p>
       <div class="cart-line" data-cart-discount-row hidden><span>Descuento compra directa ({{ discount.rate }}%)</span><strong data-cart-discount></strong></div>{% endif %}
+      {% if payments_enabled %}<div class="cart-line neutral"><span>Envío</span><strong data-cart-shipping></strong></div>{% endif %}
       <div class="cart-total"><span>Total</span><strong data-cart-total>$0</strong></div>
       {% if payments_enabled %}
       <form method="post" action="{{ url_for('payments.pay_cart') }}" class="cart-form" data-cart-checkout>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="items" data-cart-payload>
-        <label>Tu nombre <small>(opcional)</small><input name="cliente_nombre" maxlength="60" autocomplete="name"></label>
-        <label>Comuna <small>(opcional)</small><input name="cliente_comuna" maxlength="60" autocomplete="address-level2"></label>
-        <p class="cart-note">El envío no está incluido: lo coordinamos contigo después del pago.</p>
+        <fieldset class="cart-ship"><legend>Datos de envío</legend>
+          <div class="cart-row"><label>Nombre<input name="cliente_nombre" maxlength="60" autocomplete="given-name" required></label>
+          <label>Apellido<input name="cliente_apellido" maxlength="60" autocomplete="family-name" required></label></div>
+          <label>Dirección <small>(calle, número, depto)</small><input name="envio_direccion" maxlength="160" autocomplete="street-address" required></label>
+          <div class="cart-row"><label>Comuna<select name="cliente_comuna" required><option value="">Elige tu comuna</option>{% for c in shipping.comunas %}<option>{{ c }}</option>{% endfor %}</select></label>
+          <label>Teléfono<input name="envio_telefono" type="tel" maxlength="20" autocomplete="tel" inputmode="tel" required></label></div>
+          <label>Email <small>(opcional)</small><input name="envio_email" type="email" maxlength="120" autocomplete="email"></label>
+          <label>Indicaciones <small>(opcional)</small><input name="envio_indicaciones" maxlength="200" placeholder="Ej: casa con reja verde"></label>
+        </fieldset>
+        <p class="cart-note">Despachamos solo a las comunas de la lista. Pedidos pagados antes de las {{ shipping.hora_corte }} se despachan el mismo día; después, al día siguiente hábil.</p>
         {% if is_admin %}<label class="cart-test"><input type="checkbox" name="prueba" value="si" checked> Pago de prueba: cobrar solo $100 en total <small>(solo lo ves tú)</small></label>{% endif %}
         <button type="submit" class="button accent">Pagar con Mercado Pago →</button>
       </form>
