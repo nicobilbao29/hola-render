@@ -27,7 +27,7 @@
           <label>Indicaciones <small>(opcional)</small><input name="envio_indicaciones" maxlength="200" placeholder="Ej: casa con reja verde"></label>
         </fieldset>
         <p class="cart-note">Despachamos solo a las comunas de la lista. Pedidos pagados antes de las {{ shipping.hora_corte }} se despachan el mismo día; después, al día siguiente hábil.</p>
-        {% if is_admin %}<label class="cart-test"><input type="checkbox" name="prueba" value="si" checked> Pago de prueba: cobrar solo $100 en total <small>(solo lo ves tú)</small></label>{% endif %}
+        {% if is_admin %}<label class="cart-test"><input type="checkbox" name="prueba" value="si" checked><span>Pago de prueba: cobrar solo $100 en total <small>(solo lo ves tú)</small></span></label>{% endif %}
         <button type="submit" class="button accent">Pagar con Mercado Pago →</button>
       </form>
       {% if config.whatsapp %}<button type="button" class="cart-alt" data-cart-send>¿Prefieres coordinar por WhatsApp?</button>{% endif %}
