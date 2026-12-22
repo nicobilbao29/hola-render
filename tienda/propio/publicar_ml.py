@@ -76,7 +76,9 @@ def atributos(cid):
     return sorted(salida, key=lambda a: not a['obligatorio'])
 
 
-def _foto_jpeg(nombre):
+def _foto_jpeg(ruta):
+    # En la base va "fotos/abc.jpg" (o "fotos\\abc.jpg" si vino de Windows); el archivo está en RUTA_FOTOS/abc.jpg
+    nombre = ruta.replace('\\', '/').rsplit('/', 1)[-1]
     with Image.open(config.RUTA_FOTOS / nombre) as im:
         b = io.BytesIO()
         im.convert('RGB').save(b, 'JPEG', quality=90)
@@ -94,7 +96,9 @@ def armar(p, f, cats):
         v = (f.get('attr_' + a['id']) or '').strip()
         if not v:
             continue
-        attrs.append({'id': a['id'], 'value_id': v} if a['valores'] else {'id': a['id'], 'value_name': v})
+        # Si coincide con un valor de la lista de ML va su id; si no, el texto (ej. una marca que no está).
+        vid = {n.lower(): i for i, n in a['valores']}.get(v.lower()) or (v if v in dict(a['valores']) else None)
+        attrs.append({'id': a['id'], 'value_id': vid} if vid else {'id': a['id'], 'value_name': v})
     return {'title': f['titulo'].strip()[:60], 'category_id': f['categoria'], 'price': precio, 'currency_id': 'CLP',
             'available_quantity': cantidad, 'buying_mode': 'buy_it_now', 'condition': 'new',
             'listing_type_id': f.get('tipo') if f.get('tipo') in dict(TIPOS) else 'gold_special', 'attributes': attrs}

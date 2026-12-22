@@ -36,8 +36,8 @@
       {% for a in attrs %}
         <label class="campo"><span>{{ a.nombre }}{{ ' *' if a.obligatorio }}</span>
         {% if a.valores %}
-          <select name="attr_{{ a.id }}"><option value="">—</option>
-            {% for vid, vn in a.valores %}<option value="{{ vid }}" {{ 'selected' if f['attr_' ~ a.id] == vid }}>{{ vn }}</option>{% endfor %}</select>
+          <input name="attr_{{ a.id }}" list="l_{{ a.id }}" value="{{ f['attr_' ~ a.id] }}" placeholder="Elige de la lista o escribe">
+          <datalist id="l_{{ a.id }}">{% for vid, vn in a.valores %}<option value="{{ vn }}">{% endfor %}</datalist>
         {% else %}
           <input name="attr_{{ a.id }}" value="{{ f['attr_' ~ a.id] }}" placeholder="{{ a.ayuda or (a.unidad and 'ej. 10 ' ~ a.unidad) }}">
         {% endif %}</label>

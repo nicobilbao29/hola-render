@@ -195,7 +195,7 @@ class InventarioPropioTest(unittest.TestCase):
         fotos = Path(self.temp.name) / 'inventario_fotos'; fotos.mkdir(exist_ok=True)
         Image.new('RGB', (600, 600), 'red').save(fotos / 'ludo.webp')
         with sqlite3.connect(self.db) as c:
-            c.execute("UPDATE productos SET nombre='Juego de mesa Ludo', foto='ludo.webp' WHERE id=?", (pid,))
+            c.execute("UPDATE productos SET nombre='Juego de mesa Ludo', foto='fotos/ludo.webp' WHERE id=?", (pid,))
         llamadas = []
 
         def ml(path, data=None, method=None):
@@ -203,7 +203,8 @@ class InventarioPropioTest(unittest.TestCase):
             if 'domain_discovery' in path:
                 return [{'category_id': 'MLC1161', 'category_name': 'Juegos de Mesa', 'domain_name': 'Juegos de mesa'}]
             if path.endswith('/attributes'):
-                return [{'id': 'BRAND', 'name': 'Marca', 'tags': {'required': True}},
+                return [{'id': 'BRAND', 'name': 'Marca', 'tags': {'required': True}, 'values': [{'id': '9', 'name': 'Abba Games'}]},
+                        {'id': 'GENDER', 'name': 'Género', 'tags': {'required': True}, 'values': [{'id': '7', 'name': 'Unisex'}]},
                         {'id': 'MODEL', 'name': 'Modelo', 'tags': {}},
                         {'id': 'ITEM_CONDITION', 'name': 'Condición', 'tags': {'required': True}},
                         {'id': 'AGE', 'name': 'Edad', 'tags': {'read_only': True}}]
@@ -222,13 +223,14 @@ class InventarioPropioTest(unittest.TestCase):
             html = self.client.get(f'/admin/stock-propio/mercado-libre/publicar/{pid}?categoria=MLC1161').get_data(as_text=True)
             self.assertIn('Marca *', html); self.assertNotIn('Condición', html)
             datos = dict(categoria='MLC1161', titulo='Juego de mesa Ludo', precio='9990', cantidad='3', tipo='gold_special',
-                         descripcion='Ludo clásico', attr_BRAND='Genérica', attr_MODEL='')
+                         descripcion='Ludo clásico', attr_BRAND='Genérica', attr_GENDER='unisex', attr_MODEL='')
             self.post(f'mercado-libre/publicar/{pid}', accion='validar', **datos)
             self.post(f'mercado-libre/publicar/{pid}', accion='publicar', **datos)
         aviso = next(d for p, m, d in llamadas if p == '/items')
         self.assertEqual((aviso['price'], aviso['available_quantity'], aviso['pictures']), (9990, 3, [{'id': 'FOTO1'}]))
         self.assertIn({'id': 'SELLER_SKU', 'value_name': 'JU0001'}, aviso['attributes'])
         self.assertIn({'id': 'BRAND', 'value_name': 'Genérica'}, aviso['attributes'])
+        self.assertIn({'id': 'GENDER', 'value_id': '7'}, aviso['attributes'])
         self.assertIn(('/items/MLC999000111/description', 'POST', {'plain_text': 'Ludo clásico'}), llamadas)
         with sqlite3.connect(self.db) as c:
             self.assertEqual(c.execute("SELECT codigo_ml FROM productos WHERE id=?", (pid,)).fetchone()[0], 'MLC999000111')

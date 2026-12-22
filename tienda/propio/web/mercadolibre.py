@@ -67,6 +67,9 @@ def publicar(pid):
             ctx["sugerencias"] = publicar_ml.sugerir_categorias(titulo)
     except ValueError as ex:
         flash(str(ex), "error")
+    except Exception as ex:  # nunca una pantalla en blanco: se muestra el motivo y queda en el log
+        current_app.logger.exception("Error al preparar la publicación en ML")
+        flash(f"Error inesperado ({type(ex).__name__}): {ex}", "error")
     return render_template("propio/publicar.html", **ctx)
 
 
@@ -87,5 +90,10 @@ def publicar_enviar(pid):
             return redirect(url_for("propio.productos.index", id=pid))
     except ValueError as ex:
         flash("Mercado Libre no lo aceptó:\n" + str(ex), "error")
-    session["form_pub"] = f.to_dict()
+    except OSError as ex:
+        flash(f"No pude leer la foto del producto ({ex}). Vuelve a subirla en Productos.", "error")
+    except Exception as ex:
+        current_app.logger.exception("Error al publicar en ML")
+        flash(f"Error inesperado ({type(ex).__name__}): {ex}", "error")
+    session["form_pub"] = {k: v[:500] for k, v in f.to_dict().items()}  # la sesión vive en una cookie
     return redirect(url_for(".publicar", pid=pid, categoria=f.get("categoria", "")))
