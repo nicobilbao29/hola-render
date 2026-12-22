@@ -197,6 +197,10 @@ def install(app,db,private,wa_link,limiter):
                 if ship:
                     c.execute('INSERT OR IGNORE INTO negocio_envios VALUES (?,?,NULL,?)',(seller,ship,now))
         save_order_details(oid,order,seller)
+        propio=app.extensions.get('inventario_propio')
+        if propio:
+            try: propio['orden_ml'](order,fecha)
+            except Exception: app.logger.exception('No se pudo registrar la venta ML %s en el inventario propio.',oid)
         # La venta dispara una lectura del stock vigente, no un segundo descuento.
         ml['enqueue'](sorted({line[1] for line in parsed} | {line['item_id'] for line in previous.values()}))
         if ship:

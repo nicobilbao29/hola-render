@@ -14,7 +14,7 @@ PREFIJO = '/admin/stock-propio'
 
 
 def install(app):
-    from tienda.propio import config, db
+    from tienda.propio import config, db, ventas_auto
     from tienda.propio.web import (api, configuracion, dashboard, entradas, etiquetas, gastos, productos, salidas,
                                    stock, util)
 
@@ -66,6 +66,11 @@ def install(app):
             nuevo.unlink(missing_ok=True)
         return redirect(url_for('propio.configuracion.index'))
 
+    @propio.post('/pendientes/quitar')
+    def quitar_pendiente():
+        ventas_auto.quitar_pendiente(request.form.get('pedido', ''), request.form.get('item', ''))
+        return redirect(url_for('propio.salidas.index'))
+
     for modulo in (dashboard, productos, stock, etiquetas, entradas, salidas, gastos, configuracion, api):
         propio.register_blueprint(modulo.bp)
     app.register_blueprint(propio)
@@ -75,5 +80,7 @@ def install(app):
     def base_propio():
         return {'propio_base': PREFIJO}
 
-    from tienda.propio.ventas_web import registrar_venta
-    app.extensions['inventario_propio'] = {'registrar_venta': registrar_venta}
+    ventas_auto.activar_ml()
+
+    app.extensions['inventario_propio'] = {'registrar_venta': ventas_auto.registrar_venta,
+                                           'orden_ml': ventas_auto.orden_ml}

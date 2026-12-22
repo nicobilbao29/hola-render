@@ -163,3 +163,6 @@ dialog video { display: block; width: min(640px, 90vw); border-radius: 8px; marg
   .campo { grid-template-columns: 1fr; gap: 4px; }
   .campo span { text-align: left; font-size: 12px; }
 }
+.nota-auto { margin: 0 0 14px; padding: 10px 14px; border-radius: 8px; background: #eef2f9; color: var(--texto); font-size: 13px; }
+.pendientes { border-color: #fde68a; background: #fffbeb; }
+.pendientes h2 { color: var(--ambar); }

@@ -2,6 +2,23 @@
 {% from "propio/_macros.html" import tabla, campo, select, selector, boton_excel, eliminar with context %}
 {% block titulo %}Salidas / Ventas{% endblock %}
 {% block contenido %}
+<p class="nota-auto">Las ventas de la página y de Mercado Libre{% if inicio_ml %} (desde el {{ inicio_ml }}){% endif %} se registran solas. Aquí solo anotas ventas en persona, mermas u otras.</p>
+{% if pendientes %}
+<section class="caja pendientes">
+  <h2>Ventas que no pude registrar solas ({{ pendientes|length }})</h2>
+  <p class="suave">Corrige el producto (agrega el código ML o stock) y regístrala abajo con el mismo N° de orden, o quítala de la lista.</p>
+  <div class="tabla"><table>
+    <thead><tr><th>Fecha</th><th>Canal</th><th>Orden</th><th>Producto</th><th>Cant.</th><th>Motivo</th><th></th></tr></thead>
+    <tbody>{% for v in pendientes %}
+      <tr><td>{{ v.fecha }}</td><td>{{ v.canal }}</td><td>{{ v.pedido }}</td><td>{{ v.nombre }}</td><td>{{ v.cantidad }}</td>
+        <td class="largo">{{ v.motivo }}</td>
+        <td><form method="post" action="{{ url_for('propio.quitar_pendiente') }}">
+          <input type="hidden" name="pedido" value="{{ v.pedido }}"><input type="hidden" name="item" value="{{ v.item }}">
+          <button class="sec mini">Quitar</button></form></td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
 <form method="post" action="{{ url_for('propio.salidas.guardar') }}" id="form-venta">
   <input type="hidden" name="id" value="{{ m.id or '' }}">
   {{ selector(m.producto_id) }}

@@ -1,11 +1,12 @@
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 
+from tienda.propio import ventas_auto
 from tienda.propio.repo import movimientos
 from tienda.propio.web.util import con_errores, excel_descarga, numero
 
 bp = Blueprint("salidas", __name__, url_prefix="/salidas")
 
-CANALES = ["Mercado Libre", "Web", "Local", "Otro", "Merma"]
+CANALES = ["Local", "Mercado Libre", "Web", "Otro", "Merma"]
 # (campo, concepto guardado, etiqueta, por_unidad). La comisión acepta $ o % (ej: 13%)
 CARGOS = [("comision", "Comisión ML", "Comisión ML por unidad ($ o %)", True),
           ("cargo_fijo", "Cargo fijo ML", "Cargo fijo por unidad", True),
@@ -52,6 +53,7 @@ def index():
     if m and m["tipo"] != "SALIDA":
         m = None
     return render_template("propio/salidas.html", m=_para_editar(m) if m else {}, canales=CANALES, cargos=CARGOS,
+                           pendientes=ventas_auto.pendientes(), inicio_ml=ventas_auto.inicio_ml(),
                            filas=movimientos.ultimas_ventas(), columnas=COLUMNAS, dinero=DINERO)
 
 

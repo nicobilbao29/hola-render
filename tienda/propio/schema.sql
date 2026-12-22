@@ -108,3 +108,15 @@ JOIN productos p ON p.id = m.producto_id
 LEFT JOIN (SELECT movimiento_id, SUM(monto) AS total FROM costos_venta GROUP BY movimiento_id) c
        ON c.movimiento_id = m.id
 WHERE m.tipo = 'SALIDA';
+
+-- Ventas automáticas (web o Mercado Libre) que no se pudieron registrar solas
+CREATE TABLE IF NOT EXISTS ventas_pendientes (
+    canal    TEXT NOT NULL,
+    pedido   TEXT NOT NULL,
+    item     TEXT NOT NULL,
+    nombre   TEXT NOT NULL,
+    cantidad INTEGER NOT NULL,
+    fecha    TEXT NOT NULL,
+    motivo   TEXT NOT NULL,
+    PRIMARY KEY (pedido, item)
+);
