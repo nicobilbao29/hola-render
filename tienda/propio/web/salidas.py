@@ -1,6 +1,6 @@
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 
-from tienda.propio import ventas_auto
+from tienda.propio import sincro_ml, ventas_auto
 from tienda.propio.repo import movimientos
 from tienda.propio.web.util import con_errores, excel_descarga, numero
 
@@ -69,6 +69,7 @@ def guardar():
     costos = _cargos(f, cantidad, precio)
     datos = (int(f["producto_id"]), f["fecha"], cantidad, precio, canal,
              f.get("orden_ml", "").strip(), f.get("nota", "").strip())
+    antes = movimientos.obtener(int(f["id"]))["producto_id"] if f.get("id") else None
     if f.get("id"):
         mid = int(f["id"])
         movimientos.editar_salida(mid, *datos)
@@ -76,14 +77,19 @@ def guardar():
         mid = movimientos.salida(*datos)
     movimientos.guardar_costos(mid, costos)
     flash("Venta guardada", "ok")
+    if canal != "Mercado Libre":  # una venta de ML ya bajó el stock allá
+        sincro_ml.avisar(datos[0], antes)
     return redirect(url_for(".index"))
 
 
 @bp.post("/<int:mid>/eliminar")
 @con_errores
 def eliminar(mid):
+    m = movimientos.obtener(mid) or {}
     movimientos.eliminar_salida(mid)
     flash("Venta eliminada: el stock vuelve a bodega", "ok")
+    if m.get("canal") != "Mercado Libre":
+        sincro_ml.avisar(m.get("producto_id"))
     return redirect(url_for(".index"))
 
 

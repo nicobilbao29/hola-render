@@ -151,5 +151,40 @@ class InventarioPropioTest(unittest.TestCase):
         self.assertIn('Stock insuficiente', self.client.get('/admin/stock-propio/salidas/').get_data(as_text=True))
 
 
+    # --- traer publicaciones de ML y mandarles el stock del inventario ---
+    def publicacion(self, item_id, nombre, stock):
+        with sqlite3.connect(self.app.config['DATABASE']) as c:
+            c.execute("INSERT OR IGNORE INTO catalogo_categorias (nombre) VALUES ('Disfraces')")
+            cat = c.execute("SELECT id FROM catalogo_categorias WHERE nombre='Disfraces'").fetchone()[0]
+            pid = c.execute("INSERT INTO catalogo_productos (nombre,precio,stock,categoria_id) VALUES (?,9990,?,?)", (nombre, stock, cat)).lastrowid
+            c.execute("INSERT INTO catalogo_ml_items VALUES (?,?,'123','active','2026-12-22')", (item_id, pid))
+
+    def test_traer_publicaciones_de_ml_sin_duplicar(self):
+        self.admin(); self.preparar_ml()
+        self.publicacion('MLC111111111', 'Peluca rubia', 4)
+        self.publicacion('MLC222222222', 'Disfraz pirata', 0)
+        self.producto('CH000027', 'MLC222222222', stock=2)  # ya estaba en mi inventario
+        self.post('mercado-libre/importar'); self.post('mercado-libre/importar')
+        with sqlite3.connect(self.db) as c:
+            filas = c.execute("SELECT p.codigo, p.codigo_ml, c.nombre, COALESCE(SUM(m.cantidad),0) FROM productos p "
+                              "JOIN categorias c ON c.id=p.categoria_id LEFT JOIN movimientos m ON m.producto_id=p.id "
+                              "GROUP BY p.id ORDER BY p.codigo").fetchall()
+        self.assertEqual(filas, [('CH000027', 'MLC222222222', 'Ropa', 2), ('MLC111111111', 'MLC111111111', 'Disfraces', 4)])
+        html = self.client.get('/admin/stock-propio/mercado-libre/').get_data(as_text=True)
+        self.assertIn('Poner 2 en ML', html)       # pirata: 2 en mi inventario, 0 en ML
+        self.assertNotIn('Peluca rubia', html)    # iguales: no aparece en diferencias
+
+    def test_compra_manual_actualiza_ml_y_venta_ml_manual_no(self):
+        self.admin(); self.preparar_ml()
+        self.publicacion('MLC111111111', 'Peluca rubia', 4)
+        enviados = []
+        self.app.extensions['inventario']['set_stock'] = lambda item, n: (enviados.append((item, n)) or ({'stock': n}, 200))
+        pid = self.producto('PE001', 'MLC111111111', stock=4)
+        self.post('entradas/guardar', producto_id=pid, fecha='2026-12-22', cantidad='3', costo='5000', doc_tipo='Boleta')
+        self.post('salidas/guardar', producto_id=pid, fecha='2026-12-22', cantidad='1', precio='9990', canal='Local')
+        self.post('salidas/guardar', producto_id=pid, fecha='2026-12-22', cantidad='1', precio='9990', canal='Mercado Libre')
+        self.assertEqual(enviados, [('MLC111111111', 4), ('MLC111111111', 7), ('MLC111111111', 6)])
+
+
 if __name__ == '__main__':
     unittest.main()

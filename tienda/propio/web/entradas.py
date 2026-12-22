@@ -1,6 +1,6 @@
 from flask import Blueprint, flash, redirect, render_template, request, url_for
 
-from tienda.propio import importar
+from tienda.propio import importar, sincro_ml
 from tienda.propio.repo import movimientos
 from tienda.propio.web.util import archivo_subido, con_errores, excel_descarga, numero
 
@@ -33,19 +33,23 @@ def guardar():
         raise ValueError("Primero pistolea o busca un producto")
     datos = (int(f["producto_id"]), f["fecha"], numero(f["cantidad"], int), numero(f["costo"]),
              f.get("doc_tipo") == "Factura", f.get("documento", "").strip(), f.get("nota", "").strip())
+    antes = movimientos.obtener(int(f["id"]))["producto_id"] if f.get("id") else None
     if f.get("id"):
         movimientos.editar_entrada(int(f["id"]), *datos)
     else:
         movimientos.entrada(*datos)
     flash("Compra guardada", "ok")
+    sincro_ml.avisar(datos[0], antes)
     return redirect(url_for(".index"))
 
 
 @bp.post("/<int:mid>/eliminar")
 @con_errores
 def eliminar(mid):
+    pid = (movimientos.obtener(mid) or {}).get("producto_id")
     movimientos.eliminar_entrada(mid)
     flash("Compra eliminada", "ok")
+    sincro_ml.avisar(pid)
     return redirect(url_for(".index"))
 
 

@@ -15,7 +15,7 @@ PREFIJO = '/admin/stock-propio'
 
 def install(app):
     from tienda.propio import config, db, ventas_auto
-    from tienda.propio.web import (api, configuracion, dashboard, entradas, etiquetas, gastos, productos, salidas,
+    from tienda.propio.web import (api, configuracion, dashboard, entradas, etiquetas, gastos, mercadolibre, productos, salidas,
                                    stock, util)
 
     data = Path(app.config['DATA_DIR'])
@@ -71,7 +71,7 @@ def install(app):
         ventas_auto.quitar_pendiente(request.form.get('pedido', ''), request.form.get('item', ''))
         return redirect(url_for('propio.salidas.index'))
 
-    for modulo in (dashboard, productos, stock, etiquetas, entradas, salidas, gastos, configuracion, api):
+    for modulo in (dashboard, productos, stock, etiquetas, entradas, salidas, gastos, mercadolibre, configuracion, api):
         propio.register_blueprint(modulo.bp)
     app.register_blueprint(propio)
     util.registrar(app)

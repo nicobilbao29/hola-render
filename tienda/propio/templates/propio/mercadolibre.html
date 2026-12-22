@@ -1,0 +1,39 @@
+{% extends "propio/base.html" %}
+{% block titulo %}Mercado Libre{% endblock %}
+{% block contenido %}
+{% if not conectado %}
+  <div class="caja"><p>Primero conecta tu cuenta en <a href="{{ url_for('meli.dashboard') }}">Panel tienda → Mercado Libre</a>.</p></div>
+{% else %}
+<section class="caja">
+  <h2>Traer mis publicaciones</h2>
+  <p class="suave">Crea en tu inventario cada publicación que falte, con su código ML y el stock que tiene hoy en Mercado Libre. Las que ya están no se tocan.</p>
+  <form method="post" action="{{ url_for('propio.mercadolibre.importar') }}"><button>Traer productos de Mercado Libre</button></form>
+</section>
+
+<div class="barra">
+  <h3 style="margin:0">{{ 'Todas las publicaciones' if ver == 'todas' else 'Diferencias entre mi inventario y Mercado Libre' }} ({{ filas|length }})</h3>
+  <span class="relleno"></span>
+  <a class="boton sec" href="{{ url_for('propio.mercadolibre.index', ver='' if ver == 'todas' else 'todas') }}">{{ 'Ver solo diferencias' if ver == 'todas' else 'Ver todas' }}</a>
+</div>
+<form method="post" action="{{ url_for('propio.mercadolibre.enviar') }}">
+<div class="tabla alta"><table>
+  <thead><tr><th></th><th>Código ML</th><th>Publicación</th><th>Estado</th><th class="num">Mi inventario</th><th class="num">Mercado Libre</th><th></th></tr></thead>
+  <tbody>
+  {% for f in filas %}
+    <tr>
+      <td>{% if f.productos == 1 and not f.igual %}<input type="checkbox" name="item_id" value="{{ f.item_id }}">{% endif %}</td>
+      <td>{{ f.item_id }}</td><td class="largo">{{ f.nombre }}</td><td>{{ {'active': 'Activa', 'paused': 'Pausada', 'closed': 'Cerrada', 'under_review': 'En revisión'}.get(f.estado, f.estado) }}</td>
+      <td class="num">{{ f.mio if f.productos else '—' }}</td><td class="num">{{ f.ml }}</td>
+      <td class="suave">{% if not f.productos %}No está en tu inventario{% elif f.productos > 1 %}Tallas: se ajusta en ML{% elif f.igual %}Igual{% else %}
+        <button class="mini" name="item_id" value="{{ f.item_id }}">Poner {{ f.mio }} en ML</button>{% endif %}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7" class="vacio">Tu inventario y Mercado Libre están iguales.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% if filas %}<div class="acciones" style="margin-top:12px"><button>Poner mi stock en ML a las marcadas</button>
+  <span class="suave">Lo que manda es tu inventario: Mercado Libre queda con tu cantidad.</span></div>{% endif %}
+</form>
+{% endif %}
+{% endblock %}

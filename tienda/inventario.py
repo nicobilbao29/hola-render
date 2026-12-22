@@ -126,7 +126,21 @@ def install(app, db, private):
                 'items':[{'sku':'CAT-%04d'%i['producto_id'],'item_id':i['item_id'],'nombre':i['nombre'],'cantidad':i['cantidad'],
                           'precio_unitario':round(i['precio']*factor)} for i in items]}
 
-    app.extensions['inventario']={'discount_order':discount_order}
+    def publicaciones():
+        """Publicaciones de la cuenta conectada, desde la copia local (sin llamar a ML)."""
+        with db() as c:
+            return [dict(r) for r in c.execute('''SELECT m.item_id,p.nombre,p.stock,m.estado,k.nombre categoria
+                FROM catalogo_ml_items m JOIN catalogo_productos p ON p.id=m.producto_id
+                LEFT JOIN catalogo_categorias k ON k.id=p.categoria_id
+                WHERE m.seller_id=? ORDER BY p.nombre''',(ml['get']('seller'),))]
+
+    def set_stock(item_id, quantity):
+        # Compara contra el stock que la página conoce de ML: si ML cambió entre medio, no se pisa.
+        actual=rows(item_id)
+        if not actual: return {'error':'Publicación no vinculada a la cuenta actual.'},404
+        return update(item_id,actual[0]['stock'],quantity)
+
+    app.extensions['inventario']={'discount_order':discount_order,'publicaciones':publicaciones,'set_stock':set_stock}
 
     @bp.get('/admin/inventario')
     @private
