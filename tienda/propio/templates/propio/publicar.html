@@ -43,6 +43,12 @@
           <input name="attr_{{ a.id }}" value="{{ f['attr_' ~ a.id] }}" placeholder="{{ a.ayuda or (a.unidad and 'ej. 10 ' ~ a.unidad) }}">
         {% endif %}</label>
       {% endfor %}
+      <h3>Medidas del paquete</h3>
+      <div class="fila">
+        {% for campo, texto in [('alto_cm', 'Alto (cm)'), ('ancho_cm', 'Ancho (cm)'), ('largo_cm', 'Largo (cm)'), ('peso_g', 'Peso (g)')] %}
+          <label class="campo"><span>{{ texto }} *</span><input name="{{ campo }}" inputmode="decimal" value="{{ f[campo] or (p[campo] if p[campo] is not none else '') }}" required></label>
+        {% endfor %}
+      </div>
       <p class="suave">Si no tiene código de barras universal, deja GTIN vacío y elige el motivo en "Motivo de GTIN vacío" (si aparece).</p>
     </fieldset>
   </div>

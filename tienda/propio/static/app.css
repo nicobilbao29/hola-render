@@ -32,7 +32,8 @@ a { color: var(--primario); }
 .lateral .volver { margin-top: auto; color: #94a3b8; text-decoration: none; font-size: 13px; padding: 10px; }
 .lateral .volver:hover { color: #fff; }
 .principal { min-width: 0; }
-.titulo-pagina { background: var(--blanco); border-bottom: 1px solid var(--borde); padding: 18px 28px; }
+.titulo-pagina { background: var(--blanco); border-bottom: 1px solid var(--borde); padding: 14px 28px;
+                 display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .titulo-pagina h1 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
 main { padding: 22px 28px 40px; }
 

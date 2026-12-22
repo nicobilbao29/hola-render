@@ -84,7 +84,9 @@ def publicar_enviar(pid):
             flash("Mercado Libre revisó el aviso y está OK. Ya puedes publicarlo.", "ok")
         else:
             item = publicar_ml.publicar(aviso, _fotos(p), f.get("descripcion", ""))
-            guardar_producto({**p, "codigo_ml": item["id"]}, pid)
+            medidas = {c: publicar_ml.medida(f.get(c) or p.get(c)) for _, c, _ in publicar_ml.PAQUETE}  # quedan en la ficha
+            medidas["peso_g"] = round(medidas["peso_g"])
+            guardar_producto({**p, **medidas, "codigo_ml": item["id"]}, pid)
             current_app.extensions["mercadolibre"]["enqueue"]([item["id"]])  # el catálogo lo trae solo
             flash(f"¡Publicado! {item['id']} · {item.get('permalink', '')}", "ok")
             return redirect(url_for("propio.productos.index", id=pid))

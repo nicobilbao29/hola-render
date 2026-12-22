@@ -16,7 +16,10 @@ from tienda.editor_ml import upload_photo
 from tienda.propio import config
 
 TIPOS = [('gold_special', 'Clásica'), ('gold_pro', 'Premium')]
-PROPIOS = {'ITEM_CONDITION', 'SELLER_SKU'}             # los llena la app
+# Medidas del paquete: salen de la ficha del producto (alto/ancho/largo en cm, peso en g).
+PAQUETE = [('SELLER_PACKAGE_HEIGHT', 'alto_cm', 'cm'), ('SELLER_PACKAGE_WIDTH', 'ancho_cm', 'cm'),
+           ('SELLER_PACKAGE_LENGTH', 'largo_cm', 'cm'), ('SELLER_PACKAGE_WEIGHT', 'peso_g', 'g')]
+PROPIOS = {'ITEM_CONDITION', 'SELLER_SKU'} | {a for a, _, _ in PAQUETE}  # los llena la app
 SIEMPRE = {'BRAND', 'MODEL', 'GTIN', 'EMPTY_GTIN_REASON'}  # se muestran aunque no sean obligatorios
 
 
@@ -85,6 +88,14 @@ def _foto_jpeg(ruta):
         return b.getvalue()
 
 
+def medida(v):
+    try:
+        n = float(str(v).replace(',', '.'))
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
+
+
 def armar(p, f, cats):
     """Cuerpo del aviso desde el producto y el formulario. cats: atributos de la categoría."""
     precio = int(f.get('precio') or 0)
@@ -92,6 +103,11 @@ def armar(p, f, cats):
     if precio <= 0 or cantidad <= 0:
         raise PublicarError('Pon precio y cantidad mayores a 0')
     attrs = [{'id': 'SELLER_SKU', 'value_name': p['codigo']}]
+    for attr, campo, unidad in PAQUETE:
+        valor = medida(f.get(campo) or p.get(campo))
+        if not valor:
+            raise PublicarError('Mercado Libre pide las medidas del paquete: alto, ancho y largo (cm) y peso (g)')
+        attrs.append({'id': attr, 'value_name': f'{valor:g} {unidad}'})
     for a in cats:
         v = (f.get('attr_' + a['id']) or '').strip()
         if not v:

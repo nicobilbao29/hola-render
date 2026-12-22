@@ -223,19 +223,21 @@ class InventarioPropioTest(unittest.TestCase):
             html = self.client.get(f'/admin/stock-propio/mercado-libre/publicar/{pid}?categoria=MLC1161').get_data(as_text=True)
             self.assertIn('Marca *', html); self.assertNotIn('Condición', html)
             datos = dict(categoria='MLC1161', titulo='Juego de mesa Ludo', precio='9990', cantidad='3', tipo='gold_special',
-                         descripcion='Ludo clásico', attr_BRAND='Genérica', attr_GENDER='unisex', attr_MODEL='')
+                         descripcion='Ludo clásico', alto_cm='5', ancho_cm='30', largo_cm='30,5', peso_g='800', attr_BRAND='Genérica', attr_GENDER='unisex', attr_MODEL='')
             self.post(f'mercado-libre/publicar/{pid}', accion='validar', **datos)
             self.post(f'mercado-libre/publicar/{pid}', accion='publicar', **datos)
         aviso = next(d for p, m, d in llamadas if p == '/items')
         self.assertEqual((aviso['family_name'], aviso['price'], aviso['available_quantity'], aviso['pictures']),
                          ('Juego de mesa Ludo', 9990, 3, [{'id': 'FOTO1'}]))
         self.assertNotIn('title', aviso)
+        self.assertIn({'id': 'SELLER_PACKAGE_LENGTH', 'value_name': '30.5 cm'}, aviso['attributes'])
+        self.assertIn({'id': 'SELLER_PACKAGE_WEIGHT', 'value_name': '800 g'}, aviso['attributes'])
         self.assertIn({'id': 'SELLER_SKU', 'value_name': 'JU0001'}, aviso['attributes'])
         self.assertIn({'id': 'BRAND', 'value_name': 'Genérica'}, aviso['attributes'])
         self.assertIn({'id': 'GENDER', 'value_id': '7'}, aviso['attributes'])
         self.assertIn(('/items/MLC999000111/description', 'POST', {'plain_text': 'Ludo clásico'}), llamadas)
         with sqlite3.connect(self.db) as c:
-            self.assertEqual(c.execute("SELECT codigo_ml FROM productos WHERE id=?", (pid,)).fetchone()[0], 'MLC999000111')
+            self.assertEqual(c.execute("SELECT codigo_ml, peso_g FROM productos WHERE id=?", (pid,)).fetchone(), ('MLC999000111', 800))
 
 
 if __name__ == '__main__':

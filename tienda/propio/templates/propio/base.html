@@ -30,7 +30,8 @@
   <a class="volver" href="{{ url_for('admin') }}">← Volver al panel tienda</a>
 </aside>
 <div class="principal">
-<header class="titulo-pagina"><h1>{{ self.titulo() }}</h1></header>
+<header class="titulo-pagina"><h1>{{ self.titulo() }}</h1>
+  <a class="boton sec" href="{{ url_for('admin') }}">← Panel de administración</a></header>
 <main>
   {% for tipo, msg in get_flashed_messages(with_categories=true) %}
     <div class="aviso {{ tipo }}">{{ msg }}</div>
