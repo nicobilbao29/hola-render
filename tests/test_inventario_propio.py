@@ -230,7 +230,7 @@ class InventarioPropioTest(unittest.TestCase):
         self.assertEqual((aviso['family_name'], aviso['price'], aviso['available_quantity'], aviso['pictures']),
                          ('Juego de mesa Ludo', 9990, 3, [{'id': 'FOTO1'}]))
         self.assertNotIn('title', aviso)
-        self.assertIn({'id': 'SELLER_PACKAGE_LENGTH', 'value_name': '30.5 cm'}, aviso['attributes'])
+        self.assertIn({'id': 'SELLER_PACKAGE_LENGTH', 'value_name': '31 cm'}, aviso['attributes'])
         self.assertIn({'id': 'SELLER_PACKAGE_WEIGHT', 'value_name': '800 g'}, aviso['attributes'])
         self.assertIn({'id': 'SELLER_SKU', 'value_name': 'JU0001'}, aviso['attributes'])
         self.assertIn({'id': 'BRAND', 'value_name': 'Genérica'}, aviso['attributes'])

@@ -4,6 +4,7 @@ Pasos: sugerir categoría -> pedir sus atributos obligatorios -> validar (sin pu
 """
 import io
 import json
+import math
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, build_opener
@@ -107,7 +108,9 @@ def armar(p, f, cats):
         valor = medida(f.get(campo) or p.get(campo))
         if not valor:
             raise PublicarError('Mercado Libre pide las medidas del paquete: alto, ancho y largo (cm) y peso (g)')
-        attrs.append({'id': attr, 'value_name': f'{valor:g} {unidad}'})
+        if unidad == 'g' and valor != int(valor):
+            raise PublicarError(f'El peso va en gramos enteros (pusiste {valor:g}). Ej: medio kilo = 500')
+        attrs.append({'id': attr, 'value_name': f'{math.ceil(valor)} {unidad}'})  # ML solo acepta enteros
     for a in cats:
         v = (f.get('attr_' + a['id']) or '').strip()
         if not v:
