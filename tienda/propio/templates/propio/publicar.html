@@ -25,7 +25,8 @@
     <fieldset class="caja">
       <legend>Aviso</legend>
       <p class="suave">Categoría: {{ cat.nombre }} · <a href="{{ url_for('propio.mercadolibre.publicar', pid=p.id, q=titulo) }}">cambiar</a></p>
-      <label class="campo"><span>Título (máx. 60)</span><input name="titulo" maxlength="60" value="{{ f.titulo or titulo }}" required></label>
+      <label class="campo"><span>Nombre del producto (máx. 60)</span><input name="titulo" maxlength="60" value="{{ f.titulo or titulo }}" required></label>
+      <p class="suave">Mercado Libre arma el título final con este nombre y los datos de la derecha (marca, modelo…).</p>
       <label class="campo"><span>Precio (CLP)</span><input name="precio" inputmode="numeric" value="{{ f.precio }}" required></label>
       <label class="campo"><span>Cantidad</span><input name="cantidad" inputmode="numeric" value="{{ f.cantidad or (p.stock|int) }}" required></label>
       <label class="campo"><span>Tipo</span><select name="tipo">{% for v, t in tipos %}<option value="{{ v }}" {{ 'selected' if f.tipo == v }}>{{ t }}</option>{% endfor %}</select></label>

@@ -99,7 +99,8 @@ def armar(p, f, cats):
         # Si coincide con un valor de la lista de ML va su id; si no, el texto (ej. una marca que no está).
         vid = {n.lower(): i for i, n in a['valores']}.get(v.lower()) or (v if v in dict(a['valores']) else None)
         attrs.append({'id': a['id'], 'value_id': vid} if vid else {'id': a['id'], 'value_name': v})
-    return {'title': f['titulo'].strip()[:60], 'category_id': f['categoria'], 'price': precio, 'currency_id': 'CLP',
+    # Modelo "User Products" de ML: se manda family_name (nombre genérico) y ML arma el título solo.
+    return {'family_name': f['titulo'].strip()[:60], 'category_id': f['categoria'], 'price': precio, 'currency_id': 'CLP',
             'available_quantity': cantidad, 'buying_mode': 'buy_it_now', 'condition': 'new',
             'listing_type_id': f.get('tipo') if f.get('tipo') in dict(TIPOS) else 'gold_special', 'attributes': attrs}
 

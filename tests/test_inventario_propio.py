@@ -227,7 +227,9 @@ class InventarioPropioTest(unittest.TestCase):
             self.post(f'mercado-libre/publicar/{pid}', accion='validar', **datos)
             self.post(f'mercado-libre/publicar/{pid}', accion='publicar', **datos)
         aviso = next(d for p, m, d in llamadas if p == '/items')
-        self.assertEqual((aviso['price'], aviso['available_quantity'], aviso['pictures']), (9990, 3, [{'id': 'FOTO1'}]))
+        self.assertEqual((aviso['family_name'], aviso['price'], aviso['available_quantity'], aviso['pictures']),
+                         ('Juego de mesa Ludo', 9990, 3, [{'id': 'FOTO1'}]))
+        self.assertNotIn('title', aviso)
         self.assertIn({'id': 'SELLER_SKU', 'value_name': 'JU0001'}, aviso['attributes'])
         self.assertIn({'id': 'BRAND', 'value_name': 'Genérica'}, aviso['attributes'])
         self.assertIn({'id': 'GENDER', 'value_id': '7'}, aviso['attributes'])
