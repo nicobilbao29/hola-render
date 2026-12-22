@@ -16,42 +16,80 @@ SCHEMA='''CREATE TABLE IF NOT EXISTS catalogo_ml_clasificacion (
 GENERIC={'mercado libre','por clasificar'}
 
 
+# Reglas de siempre: en este orden, la primera que calza gana (así "Chaqueta tipo bolero" sigue en Boleros).
+# (palabras del título, palabras que además debe tener, categoría)
+REGLAS=[
+ (r'capas?',r'medieval\w*|miedeval\w*|viking\w*|caballer\w*|templari\w*','Capas medievales'),
+ (r'trajes?|conjuntos?|disfraces?|disfraz|vestidos?',r'huas[oa]s?|haus[oa]s?','Trajes de huaso y huasa'),
+ (r'disfraz|disfraces|difraces',None,'Disfraces'),
+ (r'vestidos?',r'nina|ninas|infantil\w*|bebe\w*','Vestidos de niña'),
+ (r'conjuntos?',r'nino|ninos|infantil\w*|bebe\w*','Conjuntos de niño'),
+ (r'sombreros?|gorros?',r'texan\w*|vaquer\w*|cowboy','Sombreros texanos'),
+ (r'poleron(?:es)?',r'unisex','Polerones unisex'),
+ (r'poleron(?:es)?',None,'Polerones'),
+ (r'poleras?',r'mangas?\s+largas?','Poleras manga larga'),
+ (r'poleras?|camisetas?',r'unisex','Poleras unisex'),
+ (r'boleros?|boloeros?',None,'Boleros elegantes'),
+ (r'blazers?',None,'Blazers'),
+ (r'chal|chales|estolas?',None,'Chales de fiesta'),
+ (r'ponchos?',None,'Ponchos'),
+ (r'blusas?',None,'Blusas'),
+ (r'vestidos?',None,'Vestidos'),
+ (r'gorros?',None,'Gorros'),
+ (r'sombreros?',None,'Sombreros'),
+ (r'poleras?|camisetas?',None,'Poleras'),
+ (r'rompecabezas|rompecanbezas|puzzles?',None,'Rompecabezas'),
+ (r'juegos?|pjuego',None,'Juegos'),
+]
+# Para lo que antes quedaba "Por clasificar". Si calzan varias, gana la palabra que aparece primero
+# en el título ("Peluche calienta manos y manta" es un peluche).
+NUEVAS=[
+ (r'set|corralera|espuelas?|mantas?',r'huas[oa]s?|corralera|espuelas?','Trajes de huaso y huasa'),
+ (r'corsaria|play ?boy|conejita',None,'Disfraces'),
+ (r'navide\w*|navidad',None,'Navidad'),
+ (r'buzos?',r'nino|ninos','Conjuntos de niño'),
+ (r'conjuntos?',None,'Conjuntos'),
+ (r'peluches?|autos?|camionetas?|control remoto|carrusel|carpa|pizarra|didactic\w*|ordenador|bisuteria|arco de futbol|saco de dormir|juguetes?',None,'Juguetes'),
+ (r'capas?|ruanas?|tunicas?',None,'Capas y ruanas'),
+ (r'cardigan\w*|cardinan\w*|sweaters?|chalecos?',None,'Sweaters, cárdigans y chalecos'),
+ (r'chaquetas?|abrigos?|tapados?|parkas?|echarpes?',None,'Chaquetas y abrigos'),
+ (r'bluson(?:es)?',None,'Blusas'),
+ (r'camisas?',None,'Camisas'),
+ (r'pantalon(?:es)?|faldas?|shorts?|pareos?',None,'Pantalones y faldas'),
+ (r'corset\w*|tops?|body|enteritos?|mallas? elegantes?',None,'Tops, corsets y enteritos'),
+ (r'pelucas?|extensi\w*|cortina cabello|cabello|mono',None,'Pelucas y cabello'),
+ (r'jockey|orejeras?',None,'Gorros'),
+ (r'cintillos?|cinturon(?:es)?|medias|alas|kits?|guantes|varita|mascaras?',None,'Accesorios'),
+ (r'cartas|oraculo|tarot',None,'Juegos'),
+ (r'mantas?|cubrecamas?|fundas?|caminos? de mesa|espejos?|vitrinas?|cortinas?|incienso',None,'Hogar'),
+ (r'aceites?|exfoliante|exofoliante|masajeador\w*|capsulas',None,'Belleza y bienestar'),
+ (r'parlantes?|celular\w*|amplificador\w*',None,'Tecnología'),
+]
+
+
 def normalize(value):
     return ' '.join(''.join(ch for ch in unicodedata.normalize('NFKD',str(value or '').casefold()) if not unicodedata.combining(ch)).split())
 
 
+def _calza(texto,palabras,ademas):
+    m=re.search(rf'\b(?:{palabras})\b',texto)
+    return m if m and (not ademas or re.search(rf'\b(?:{ademas})\b',texto)) else None
+
+
 def classify(title,path=''):
-    """Reglas específicas antes de familias generales. Sin certeza: Por clasificar."""
-    t=normalize(title);p=normalize(path)
-    def has(pattern,source=t):return bool(re.search(pattern,source))
-    if has(r'\bcapas?\b') and has(r'\b(medieval\w*|miedeval\w*|viking\w*|caballer\w*|templari\w*)\b'):return 'Capas medievales'
-    if has(r'\b(trajes?|conjuntos?|disfraces?|disfraz|vestidos?)\b') and has(r'\b(huas[oa]s?|haus[oa]s?)\b'):return 'Trajes de huaso y huasa'
-    if has(r'\b(disfraz|disfraces)\b'):return 'Disfraces'
-    if has(r'\bvestidos?\b') and has(r'\b(nina|ninas|infantil\w*|bebe\w*)\b'):return 'Vestidos de niña'
-    if has(r'\bconjuntos?\b') and has(r'\b(nino|ninos|infantil\w*|bebe\w*)\b'):return 'Conjuntos de niño'
-    if has(r'\b(sombreros?|gorros?)\b') and has(r'\b(texan\w*|vaquer\w*|cowboy)\b'):return 'Sombreros texanos'
-    if has(r'\bpoleron(?:es)?\b'):return 'Polerones unisex' if has(r'\bunisex\b') else 'Polerones'
-    if has(r'\bpoleras?\b') and has(r'\bmangas?\s+largas?\b'):return 'Poleras manga larga'
-    if has(r'\b(poleras?|camisetas?)\b') and has(r'\bunisex\b'):return 'Poleras unisex'
-    if has(r'\b(boleros?|boloeros?)\b'):return 'Boleros elegantes'
-    if has(r'\bblazers?\b'):return 'Blazers'
-    if has(r'\b(chal|chales|estolas?)\b'):return 'Chales de fiesta'
-    if has(r'\bponchos?\b'):return 'Ponchos'
-    if has(r'\bblusas?\b'):return 'Blusas'
-    if has(r'\bvestidos?\b'):return 'Vestidos'
-    if has(r'\bgorros?\b'):return 'Gorros'
-    if has(r'\bsombreros?\b'):return 'Sombreros'
-    if has(r'\b(poleras?|camisetas?)\b'):return 'Poleras'
-    if has(r'\b(rompecabezas|puzzles?)\b'):return 'Rompecabezas'
-    if has(r'\bjuegos?\b'):return 'Juegos'
-    # La taxonomía del marketplace es respaldo, sin inventar una subfamilia por descripción.
-    for pattern,label in [(r'\b(rompecabezas|puzzles?)\b','Rompecabezas'),(r'\b(disfraces|disfraz)\b','Disfraces'),
-        (r'\bblusas?\b','Blusas'),(r'\bblazers?\b','Blazers'),(r'\bboleros?\b','Boleros elegantes'),
-        (r'\b(chal|chales|estolas?)\b','Chales de fiesta'),(r'\bponchos?\b','Ponchos'),
-        (r'\bgorros?\b','Gorros'),(r'\bsombreros?\b','Sombreros'),(r'\bpoleron(?:es)?\b','Polerones'),
-        (r'\b(poleras?|camisetas?)\b','Poleras'),(r'\bvestidos?\b','Vestidos'),(r'\bjuegos?\b','Juegos')]:
-        if has(pattern,p):return label
-    return 'Por clasificar'
+    """Por el título; si no calza, por la ruta de categorías de ML; si tampoco, la última categoría de ML."""
+    for texto in (normalize(title),normalize(path)):
+        if not texto:continue
+        for palabras,ademas,etiqueta in REGLAS:
+            if _calza(texto,palabras,ademas):return etiqueta
+        candidatos=[]
+        for orden,(palabras,ademas,etiqueta) in enumerate(NUEVAS):
+            if m:=_calza(texto,palabras,ademas):
+                if ademas:return etiqueta
+                candidatos.append((m.start(),orden,etiqueta))
+        if candidatos:return min(candidatos)[2]
+    hoja=str(path or '').split('>')[-1].strip()
+    return hoja[:60] if hoja else 'Por clasificar'
 
 
 def install(app,db,private):

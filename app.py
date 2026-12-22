@@ -16,6 +16,7 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import check_password_hash
+from tienda import buscador
 from tienda.imagenes import descargar_foto, guardar_foto
 from tienda.respaldos import (MAX_ZIP, StorageLock, apply_review, discard_stage, load_review, make_backup, previous_backups, review_backup)
 
@@ -49,6 +50,7 @@ def create_app(test_config=None):
         conn = sqlite3.connect(app.config['DATABASE'], timeout=20)
         conn.row_factory = sqlite3.Row
         conn.execute('PRAGMA foreign_keys=ON')
+        conn.create_function('normalizar', 1, buscador.normalizar, deterministic=True)
         try:
             with conn:
                 yield conn
@@ -196,13 +198,14 @@ def create_app(test_config=None):
         category = request.args.get('categoria', '', type=str)
         sort = request.args.get('orden', 'novedades')
         order = 'p.stock>0 DESC,' + {'menor': 'p.precio ASC,p.id DESC', 'mayor': 'p.precio DESC,p.id DESC', 'novedades': 'p.destacado DESC,p.id DESC'}.get(sort, 'p.destacado DESC,p.id DESC')
+        filtro, args = buscador.condicion(q)
         with db() as conn:
             products = conn.execute(f'''SELECT p.*, c.nombre categoria,
                 COALESCE((SELECT archivo FROM catalogo_fotos f WHERE f.producto_id=p.id ORDER BY orden,id LIMIT 1),(SELECT url FROM catalogo_ml_fotos f WHERE f.producto_id=p.id ORDER BY orden,id LIMIT 1)) foto,
                 ((SELECT COUNT(*) FROM catalogo_fotos f WHERE f.producto_id=p.id)+(SELECT COUNT(*) FROM catalogo_ml_fotos f WHERE f.producto_id=p.id)) fotos
                 FROM catalogo_productos p JOIN catalogo_categorias c ON c.id=p.categoria_id
-                WHERE p.activo=1 AND p.stock>0 AND (p.nombre LIKE ? OR p.descripcion LIKE ?)
-                AND (?='' OR CAST(p.categoria_id AS TEXT)=?) ORDER BY {order}''', (f'%{q}%', f'%{q}%', category, category)).fetchall()
+                WHERE p.activo=1 AND p.stock>0 AND {filtro}
+                AND (?='' OR CAST(p.categoria_id AS TEXT)=?) ORDER BY {order}''', (*args, category, category)).fetchall()
         with db() as conn:
             covers = conn.execute('SELECT * FROM catalogo_portadas WHERE activo=1 ORDER BY orden,id').fetchall()
         slides = [{'src': url_for('photo', name=c['archivo']), 'titulo': c['titulo']} for c in covers]

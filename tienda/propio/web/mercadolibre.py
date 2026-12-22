@@ -87,8 +87,14 @@ def publicar_enviar(pid):
             medidas = {c: publicar_ml.medida(f.get(c) or p.get(c)) for _, c, _ in publicar_ml.PAQUETE}  # quedan en la ficha
             medidas["peso_g"] = round(medidas["peso_g"])
             guardar_producto({**p, **medidas, "codigo_ml": item["id"]}, pid)
-            current_app.extensions["mercadolibre"]["enqueue"]([item["id"]])  # el catálogo lo trae solo
             flash(f"¡Publicado! {item['id']} · {item.get('permalink', '')}", "ok")
+            ml = current_app.extensions["mercadolibre"]
+            try:  # se trae al catálogo al tiro; si falla, el sincronizador lo reintenta solo
+                ml["import_item"](item["id"])
+                flash("Ya está en el catálogo web (si ML lo dejó activo).", "ok")
+            except Exception as ex:
+                ml["enqueue"]([item["id"]])
+                flash(f"Aún no entra al catálogo: {ex}. Se reintenta solo en unos minutos.", "error")
             return redirect(url_for("propio.productos.index", id=pid))
     except ValueError as ex:
         flash("Mercado Libre no lo aceptó:\n" + str(ex), "error")

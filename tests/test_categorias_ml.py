@@ -32,10 +32,16 @@ class CategoriesMLTest(unittest.TestCase):
             'Blusa elegante':'Blusas','Bolero elegante':'Boleros elegantes','Blazer negro':'Blazers','Chal fiesta':'Chales de fiesta',
             'Capa medieval':'Capas medievales','Conjunto niño':'Conjuntos de niño','Sombrero texano':'Sombreros texanos',
             'Poncho lana':'Ponchos','Traje de huasa':'Trajes de huaso y huasa','Polera manga larga con escote':'Poleras manga larga',
-            'Chaleco':'Por clasificar','Polera estampada rompecabezas':'Poleras'}
+            'Chaleco':'Sweaters, cárdigans y chalecos','Polera estampada rompecabezas':'Poleras',
+            # nuevas reglas: lo que antes quedaba "Por clasificar"
+            'Blusón de gasa':'Blusas','Peluca afro':'Pelucas y cabello','Capa tipo ruana':'Capas y ruanas',
+            'Auto control remoto':'Juguetes','Peluche calienta manos y manta':'Juguetes','Manta de huaso niño':'Trajes de huaso y huasa',
+            'Chaqueta tipo bolero':'Boleros elegantes','Blusa con cierre estilo chaqueta':'Blusas','Difraces de animales':'Disfraces',
+            'Corset de mujer':'Tops, corsets y enteritos','Cartas oráculo':'Juegos','Algo sin pistas':'Por clasificar'}
         for title, expected in cases.items():
             with self.subTest(title=title):self.assertEqual(classify(title),expected)
         self.assertEqual(classify('Modelo ABC','Juguetes > Rompecabezas'),'Rompecabezas')
+        self.assertEqual(classify('Modelo ABC','Hogar > Decoración > Velas'),'Velas')  # sin regla: la categoría de ML
 
     def test_import_and_manual_choice_survive_resync(self):
         self.setup_meli();token=self.login();self.import_title('Chal fiesta')
