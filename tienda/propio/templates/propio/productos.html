@@ -56,6 +56,9 @@
       <div class="acciones">
         <button>Guardar</button>
         <a class="boton sec" href="{{ url_for('propio.productos.index', q=q) }}">Nuevo</a>
+        {% if p.id and not (p.codigo_ml or '').startswith('MLC') %}
+          <a class="boton exito" href="{{ url_for('propio.mercadolibre.publicar', pid=p.id) }}">Publicar en Mercado Libre</a>
+        {% endif %}
       </div>
     </form>
     {% if p.id %}

@@ -1,0 +1,122 @@
+"""Publica en Mercado Libre un producto del inventario (sin tallas/variaciones).
+
+Pasos: sugerir categoría -> pedir sus atributos obligatorios -> validar (sin publicar) o publicar.
+"""
+import io
+import json
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
+from urllib.request import Request, build_opener
+
+from flask import current_app
+from PIL import Image
+
+from tienda import mercadolibre as meli
+from tienda.editor_ml import upload_photo
+from tienda.propio import config
+
+TIPOS = [('gold_special', 'Clásica'), ('gold_pro', 'Premium')]
+PROPIOS = {'ITEM_CONDITION', 'SELLER_SKU'}             # los llena la app
+SIEMPRE = {'BRAND', 'MODEL', 'GTIN', 'EMPTY_GTIN_REASON'}  # se muestran aunque no sean obligatorios
+
+
+class PublicarError(ValueError):
+    pass
+
+
+def _token():
+    return current_app.extensions['mercadolibre']['access_token']()
+
+
+def _ml(path, data=None, method=None):
+    """Como api_request, pero si ML rechaza devuelve sus motivos (no contienen datos sensibles)."""
+    headers = {'Accept': 'application/json', 'Authorization': 'Bearer ' + _token()}
+    body = None
+    if data is not None:
+        body, headers['Content-Type'] = json.dumps(data).encode(), 'application/json'
+    try:
+        with build_opener(meli.SinRedirecciones()).open(Request(meli.API + path, data=body, headers=headers, method=method), timeout=20) as r:
+            contenido = r.read(4 * 1024 * 1024)
+            return json.loads(contenido) if contenido else {}
+    except HTTPError as e:
+        try:
+            err = json.loads(e.read(200_000))
+        except (ValueError, OSError):
+            err = {}
+        causas = [c.get('message') for c in err.get('cause') or [] if isinstance(c, dict) and c.get('message')]
+        raise PublicarError('\n'.join(causas) or err.get('message') or f'Mercado Libre respondió HTTP {e.code}') from None
+    except (URLError, OSError, TimeoutError, ValueError):
+        raise PublicarError('No se pudo conectar con Mercado Libre. Reintenta en unos minutos.') from None
+
+
+def sugerir_categorias(titulo):
+    res = _ml('/sites/MLC/domain_discovery/search?limit=4&q=' + quote(titulo[:120]))
+    return [{'id': r['category_id'], 'nombre': r.get('category_name') or r['category_id'],
+             'dominio': r.get('domain_name', '')} for r in res if isinstance(r, dict) and r.get('category_id')]
+
+
+def nombre_categoria(cid):
+    c = _ml('/categories/' + quote(cid))
+    return ' › '.join(p['name'] for p in c.get('path_from_root') or []) or c.get('name', cid)
+
+
+def atributos(cid):
+    """Atributos a pedir: obligatorios de la categoría + marca/modelo/código universal."""
+    salida = []
+    for a in _ml('/categories/' + quote(cid) + '/attributes'):
+        tags = a.get('tags') or {}
+        if a.get('id') in PROPIOS or tags.get('read_only') or tags.get('hidden'):
+            continue
+        obligatorio = bool(tags.get('required') or tags.get('catalog_required'))
+        if obligatorio or tags.get('conditional_required') or a.get('id') in SIEMPRE:
+            salida.append({'id': a['id'], 'nombre': a.get('name', a['id']), 'obligatorio': obligatorio,
+                           'valores': [(v['id'], v['name']) for v in a.get('values') or [] if v.get('id')],
+                           'ayuda': (a.get('hint') or a.get('tooltip') or '')[:160],
+                           'unidad': a.get('default_unit') or ''})
+    return sorted(salida, key=lambda a: not a['obligatorio'])
+
+
+def _foto_jpeg(nombre):
+    with Image.open(config.RUTA_FOTOS / nombre) as im:
+        b = io.BytesIO()
+        im.convert('RGB').save(b, 'JPEG', quality=90)
+        return b.getvalue()
+
+
+def armar(p, f, cats):
+    """Cuerpo del aviso desde el producto y el formulario. cats: atributos de la categoría."""
+    precio = int(f.get('precio') or 0)
+    cantidad = int(f.get('cantidad') or 0)
+    if precio <= 0 or cantidad <= 0:
+        raise PublicarError('Pon precio y cantidad mayores a 0')
+    attrs = [{'id': 'SELLER_SKU', 'value_name': p['codigo']}]
+    for a in cats:
+        v = (f.get('attr_' + a['id']) or '').strip()
+        if not v:
+            continue
+        attrs.append({'id': a['id'], 'value_id': v} if a['valores'] else {'id': a['id'], 'value_name': v})
+    return {'title': f['titulo'].strip()[:60], 'category_id': f['categoria'], 'price': precio, 'currency_id': 'CLP',
+            'available_quantity': cantidad, 'buying_mode': 'buy_it_now', 'condition': 'new',
+            'listing_type_id': f.get('tipo') if f.get('tipo') in dict(TIPOS) else 'gold_special', 'attributes': attrs}
+
+
+def _subir(fotos, maximo=10):
+    if not fotos:
+        raise PublicarError('Mercado Libre pide al menos una foto: agrégala en Productos')
+    token = _token()
+    return [{'id': upload_photo(_foto_jpeg(n), 'JPEG', token)} for n in fotos[:maximo]]
+
+
+def validar(aviso, fotos):
+    """ML revisa el aviso completo sin crearlo (solo sube la foto principal)."""
+    _ml('/items/validate', {**aviso, 'pictures': _subir(fotos, 1)}, 'POST')
+
+
+def publicar(aviso, fotos, descripcion):
+    item = _ml('/items', {**aviso, 'pictures': _subir(fotos)}, 'POST')
+    if descripcion.strip():
+        try:
+            _ml(f"/items/{item['id']}/description", {'plain_text': descripcion.strip()[:50000]}, 'POST')
+        except PublicarError:
+            pass  # la publicación ya existe; la descripción se puede agregar después en ML
+    return item

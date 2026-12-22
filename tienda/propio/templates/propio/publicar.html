@@ -1,0 +1,54 @@
+{% extends "propio/base.html" %}
+{% block titulo %}Publicar en Mercado Libre{% endblock %}
+{% block contenido %}
+<p class="nota-auto">Producto: <b>{{ p.codigo }}</b> · {{ p.nombre }} · stock {{ p.stock|entero }} · {{ fotos|length }} foto(s).
+  <a href="{{ url_for('propio.productos.index', id=p.id) }}">Volver al producto</a></p>
+
+{% if not cat %}
+<section class="caja">
+  <h2>1. Categoría</h2>
+  <form class="barra" method="get">
+    <input type="search" name="q" value="{{ titulo }}" placeholder="Título del aviso">
+    <button class="sec">Buscar categorías</button>
+  </form>
+  {% for c in sugerencias %}
+    <p><a class="boton sec" href="{{ url_for('propio.mercadolibre.publicar', pid=p.id, categoria=c.id, q=titulo) }}">Usar</a>
+       {{ c.nombre }} <span class="suave">· {{ c.dominio }} · {{ c.id }}</span></p>
+  {% else %}
+    <p class="suave">Sin sugerencias: prueba con un título más claro (ej. "Juego de mesa Ludo familiar").</p>
+  {% endfor %}
+</section>
+{% else %}
+<form method="post">
+  <input type="hidden" name="categoria" value="{{ cat.id }}">
+  <div class="dos">
+    <fieldset class="caja">
+      <legend>Aviso</legend>
+      <p class="suave">Categoría: {{ cat.nombre }} · <a href="{{ url_for('propio.mercadolibre.publicar', pid=p.id, q=titulo) }}">cambiar</a></p>
+      <label class="campo"><span>Título (máx. 60)</span><input name="titulo" maxlength="60" value="{{ f.titulo or titulo }}" required></label>
+      <label class="campo"><span>Precio (CLP)</span><input name="precio" inputmode="numeric" value="{{ f.precio }}" required></label>
+      <label class="campo"><span>Cantidad</span><input name="cantidad" inputmode="numeric" value="{{ f.cantidad or (p.stock|int) }}" required></label>
+      <label class="campo"><span>Tipo</span><select name="tipo">{% for v, t in tipos %}<option value="{{ v }}" {{ 'selected' if f.tipo == v }}>{{ t }}</option>{% endfor %}</select></label>
+      <label class="campo"><span>Descripción</span><textarea name="descripcion" rows="6">{{ f.descripcion }}</textarea></label>
+    </fieldset>
+    <fieldset class="caja">
+      <legend>Datos que pide Mercado Libre</legend>
+      {% for a in attrs %}
+        <label class="campo"><span>{{ a.nombre }}{{ ' *' if a.obligatorio }}</span>
+        {% if a.valores %}
+          <select name="attr_{{ a.id }}"><option value="">—</option>
+            {% for vid, vn in a.valores %}<option value="{{ vid }}" {{ 'selected' if f['attr_' ~ a.id] == vid }}>{{ vn }}</option>{% endfor %}</select>
+        {% else %}
+          <input name="attr_{{ a.id }}" value="{{ f['attr_' ~ a.id] }}" placeholder="{{ a.ayuda or (a.unidad and 'ej. 10 ' ~ a.unidad) }}">
+        {% endif %}</label>
+      {% endfor %}
+      <p class="suave">Si no tiene código de barras universal, deja GTIN vacío y elige el motivo en "Motivo de GTIN vacío" (si aparece).</p>
+    </fieldset>
+  </div>
+  <div class="acciones">
+    <button class="sec" name="accion" value="validar">Revisar con ML (no publica)</button>
+    <button name="accion" value="publicar" onclick="return confirm('¿Publicar en Mercado Libre? Queda activo y a la venta.')">Publicar en Mercado Libre</button>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

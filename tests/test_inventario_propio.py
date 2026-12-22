@@ -186,5 +186,53 @@ class InventarioPropioTest(unittest.TestCase):
         self.assertEqual(enviados, [('MLC111111111', 4), ('MLC111111111', 7), ('MLC111111111', 6)])
 
 
+    # --- publicar en ML desde el inventario (ML simulado) ---
+    def test_publicar_en_ml_desde_el_inventario(self):
+        from unittest.mock import patch
+        self.admin(); self.preparar_ml()
+        pid = self.producto('JU0001', '', stock=3)
+        from PIL import Image
+        fotos = Path(self.temp.name) / 'inventario_fotos'; fotos.mkdir(exist_ok=True)
+        Image.new('RGB', (600, 600), 'red').save(fotos / 'ludo.webp')
+        with sqlite3.connect(self.db) as c:
+            c.execute("UPDATE productos SET nombre='Juego de mesa Ludo', foto='ludo.webp' WHERE id=?", (pid,))
+        llamadas = []
+
+        def ml(path, data=None, method=None):
+            llamadas.append((path.split('?')[0], method, data))
+            if 'domain_discovery' in path:
+                return [{'category_id': 'MLC1161', 'category_name': 'Juegos de Mesa', 'domain_name': 'Juegos de mesa'}]
+            if path.endswith('/attributes'):
+                return [{'id': 'BRAND', 'name': 'Marca', 'tags': {'required': True}},
+                        {'id': 'MODEL', 'name': 'Modelo', 'tags': {}},
+                        {'id': 'ITEM_CONDITION', 'name': 'Condición', 'tags': {'required': True}},
+                        {'id': 'AGE', 'name': 'Edad', 'tags': {'read_only': True}}]
+            if path.startswith('/categories/'):
+                return {'path_from_root': [{'name': 'Juegos'}, {'name': 'Juegos de Mesa'}]}
+            if path == '/items/validate':
+                return {}
+            if path == '/items':
+                return {'id': 'MLC999000111', 'permalink': 'https://articulo.mercadolibre.cl/x'}
+            return {}
+        with patch('tienda.propio.publicar_ml._ml', side_effect=ml), \
+             patch('tienda.propio.publicar_ml.upload_photo', return_value='FOTO1'), \
+             patch('tienda.propio.publicar_ml._token', return_value='t'):
+            html = self.client.get(f'/admin/stock-propio/mercado-libre/publicar/{pid}').get_data(as_text=True)
+            self.assertIn('MLC1161', html)
+            html = self.client.get(f'/admin/stock-propio/mercado-libre/publicar/{pid}?categoria=MLC1161').get_data(as_text=True)
+            self.assertIn('Marca *', html); self.assertNotIn('Condición', html)
+            datos = dict(categoria='MLC1161', titulo='Juego de mesa Ludo', precio='9990', cantidad='3', tipo='gold_special',
+                         descripcion='Ludo clásico', attr_BRAND='Genérica', attr_MODEL='')
+            self.post(f'mercado-libre/publicar/{pid}', accion='validar', **datos)
+            self.post(f'mercado-libre/publicar/{pid}', accion='publicar', **datos)
+        aviso = next(d for p, m, d in llamadas if p == '/items')
+        self.assertEqual((aviso['price'], aviso['available_quantity'], aviso['pictures']), (9990, 3, [{'id': 'FOTO1'}]))
+        self.assertIn({'id': 'SELLER_SKU', 'value_name': 'JU0001'}, aviso['attributes'])
+        self.assertIn({'id': 'BRAND', 'value_name': 'Genérica'}, aviso['attributes'])
+        self.assertIn(('/items/MLC999000111/description', 'POST', {'plain_text': 'Ludo clásico'}), llamadas)
+        with sqlite3.connect(self.db) as c:
+            self.assertEqual(c.execute("SELECT codigo_ml FROM productos WHERE id=?", (pid,)).fetchone()[0], 'MLC999000111')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -32,3 +32,60 @@ def enviar():
         ok, msg = sincro_ml.enviar(item_id)
         flash(msg, "ok" if ok else "error")
     return redirect(url_for(".index"))
+
+
+# --- publicar un producto del inventario en ML ---
+from flask import current_app, session  # noqa: E402
+
+from tienda.propio import publicar_ml  # noqa: E402
+from tienda.propio.repo import productos  # noqa: E402
+from tienda.propio.repo.productos import guardar as guardar_producto  # noqa: E402
+
+SEP = ";"
+
+
+def _fotos(p):
+    return [x for x in (p.get("foto") or "").split(SEP) if x]
+
+
+@bp.get("/publicar/<int:pid>")
+def publicar(pid):
+    p = productos.obtener(pid)
+    if not p:
+        flash("Ese producto no existe", "error")
+        return redirect(url_for("propio.productos.index"))
+    f = session.pop("form_pub", None) or {}
+    titulo = request.args.get("q") or f.get("titulo") or p["nombre"]
+    cat = request.args.get("categoria") or f.get("categoria")
+    ctx = dict(p=p, f=f, titulo=titulo, fotos=_fotos(p), tipos=publicar_ml.TIPOS, sugerencias=[], cat=None, attrs=[])
+    try:
+        if not sincro_ml.conectado():
+            raise publicar_ml.PublicarError("Primero conecta tu cuenta de Mercado Libre en el panel de la tienda")
+        if cat:
+            ctx.update(cat={"id": cat, "nombre": publicar_ml.nombre_categoria(cat)}, attrs=publicar_ml.atributos(cat))
+        else:
+            ctx["sugerencias"] = publicar_ml.sugerir_categorias(titulo)
+    except ValueError as ex:
+        flash(str(ex), "error")
+    return render_template("propio/publicar.html", **ctx)
+
+
+@bp.post("/publicar/<int:pid>")
+def publicar_enviar(pid):
+    p = productos.obtener(pid)
+    f = request.form
+    try:
+        aviso = publicar_ml.armar(p, f, publicar_ml.atributos(f["categoria"]))
+        if f.get("accion") == "validar":
+            publicar_ml.validar(aviso, _fotos(p))
+            flash("Mercado Libre revisó el aviso y está OK. Ya puedes publicarlo.", "ok")
+        else:
+            item = publicar_ml.publicar(aviso, _fotos(p), f.get("descripcion", ""))
+            guardar_producto({**p, "codigo_ml": item["id"]}, pid)
+            current_app.extensions["mercadolibre"]["enqueue"]([item["id"]])  # el catálogo lo trae solo
+            flash(f"¡Publicado! {item['id']} · {item.get('permalink', '')}", "ok")
+            return redirect(url_for("propio.productos.index", id=pid))
+    except ValueError as ex:
+        flash("Mercado Libre no lo aceptó:\n" + str(ex), "error")
+    session["form_pub"] = f.to_dict()
+    return redirect(url_for(".publicar", pid=pid, categoria=f.get("categoria", "")))

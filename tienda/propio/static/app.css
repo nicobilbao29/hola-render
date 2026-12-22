@@ -53,9 +53,9 @@ button:disabled { opacity: .4; cursor: not-allowed; }
 .barra .sec { padding: 8px 11px; }
 
 /* campos */
-input, select { border: 1px solid var(--borde-f); border-radius: 8px; padding: 8px 10px; font: inherit; color: inherit;
+input, select, textarea { border: 1px solid var(--borde-f); border-radius: 8px; padding: 8px 10px; font: inherit; color: inherit;
                 background: var(--blanco); min-width: 0; transition: border-color .15s, box-shadow .15s; }
-input:focus, select:focus { outline: 0; border-color: var(--primario); box-shadow: 0 0 0 3px rgba(20,33,61,.12); }
+input:focus, select:focus, textarea:focus { outline: 0; border-color: var(--primario); box-shadow: 0 0 0 3px rgba(20,33,61,.12); }
 input[type=checkbox] { accent-color: var(--primario); }
 input.grande { font-size: 15px; padding: 11px 14px; width: min(560px, 100%); }
 .campo { display: grid; grid-template-columns: 170px 1fr; align-items: center; gap: 10px; margin: 6px 0; }
@@ -166,3 +166,4 @@ dialog video { display: block; width: min(640px, 90vw); border-radius: 8px; marg
 .nota-auto { margin: 0 0 14px; padding: 10px 14px; border-radius: 8px; background: #eef2f9; color: var(--texto); font-size: 13px; }
 .pendientes { border-color: #fde68a; background: #fffbeb; }
 .pendientes h2 { color: var(--ambar); }
+textarea { border: 1px solid var(--borde-f); border-radius: 8px; padding: 8px 10px; font: inherit; resize: vertical; width: 100%; }
