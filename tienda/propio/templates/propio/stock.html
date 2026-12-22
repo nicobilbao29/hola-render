@@ -1,0 +1,15 @@
+{% extends "propio/base.html" %}
+{% from "propio/_macros.html" import tabla, boton_excel with context %}
+{% block titulo %}Stock{% endblock %}
+{% block contenido %}
+<form class="barra" method="get">
+  <input type="hidden" name="f" value="1">
+  <input type="search" name="q" value="{{ q }}" placeholder="Código, nombre, bodega o ubicación" autofocus>
+  <label><input type="checkbox" name="solo" {{ 'checked' if solo }} onchange="this.form.submit()"> Solo con stock</label>
+  <button>Buscar</button>
+  <span class="relleno"></span>
+  {{ boton_excel('stock.excel') }}
+</form>
+{{ tabla(columnas, filas, dinero, link=url_for('propio.productos.index') ~ '?id=', alto='alta') }}
+<div class="total">{{ filas|length }} productos · {{ unidades|entero }} unidades · Valor inventario: {{ valor|pesos }}</div>
+{% endblock %}

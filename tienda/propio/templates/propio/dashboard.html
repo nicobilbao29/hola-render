@@ -1,0 +1,51 @@
+{% extends "propio/base.html" %}
+{% from "propio/_macros.html" import tabla, boton_excel with context %}
+{% block titulo %}Resumen{% endblock %}
+{% block contenido %}
+<form class="barra" method="get">
+  <label>Ventas desde <input type="date" name="desde" value="{{ desde }}"></label>
+  <label>hasta <input type="date" name="hasta" value="{{ hasta }}"></label>
+  <button>Actualizar</button>
+  {{ boton_excel('dashboard.excel') }}
+  <span class="relleno"></span>
+  {% for texto, d in rangos %}
+    <a class="boton sec" href="{{ url_for('propio.dashboard.index', desde=d.isoformat(), hasta=hoy) }}">{{ texto }}</a>
+  {% endfor %}
+</form>
+
+{% set perdi = r.ganancia_neta < 0 %}
+<div class="grandes">
+  <div class="grande primario"><b>TENGO INVERTIDO EN BODEGA</b><strong>{{ r.valor_stock|pesos }}</strong>
+    <small>{{ r.unidades_stock|entero }} unidades en {{ r.productos_stock|entero }} productos</small></div>
+  <div class="grande pizarra"><b>VENDÍ (sin IVA)</b><strong>{{ r.venta_neta|pesos }}</strong>
+    <small>{{ r.n_ventas }} ventas en el período</small></div>
+  <div class="grande {{ 'rojo' if perdi else 'verde' }}"><b>GANÉ (después de gastos)</b>
+    <strong>{{ r.ganancia_neta|pesos }}</strong>
+    <small>{{ 'Estoy perdiendo plata' if perdi else '%.0f%% de lo vendido queda para mí'|format(r.margen) }}</small></div>
+</div>
+
+<details class="seccion" open>
+  <summary>Inventario</summary>
+  <div class="dos">
+    {{ tabla(col_inv, inventario, dinero, alto='alta') }}
+    <div><h3>Por bodega</h3>{{ tabla(col_bodega, bodegas, dinero) }}</div>
+  </div>
+</details>
+
+<details class="seccion" open>
+  <summary>Costos y ventas</summary>
+  <div class="cuentas">
+    {% for titulo, color, filas, (clave, texto) in cuentas %}
+      {% set valor = r[clave] %}
+      {% if clave == 'iva_a_pagar' and valor < 0 %}{% set texto, valor = 'Remanente a favor', -valor %}{% endif %}
+      <div class="cuenta {{ color }}">
+        <h3>{{ titulo }}</h3>
+        {% for k, signo, t in filas %}<p><span>{{ signo }} {{ t }}</span><span>{{ r[k]|pesos }}</span></p>{% endfor %}
+        <p class="resultado"><span>= {{ texto }}</span><span>{{ valor|pesos }}</span></p>
+      </div>
+    {% endfor %}
+  </div>
+  <h3>Ganancia por producto</h3>
+  {{ tabla(col_ventas, ventas, dinero) }}
+</details>
+{% endblock %}

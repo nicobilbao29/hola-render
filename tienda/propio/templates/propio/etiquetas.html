@@ -1,0 +1,53 @@
+{% extends "propio/base.html" %}
+{% from "propio/_macros.html" import tabla, selector with context %}
+{% block titulo %}Etiquetas{% endblock %}
+{% block contenido %}
+<form method="post" id="form-etiqueta" action="{{ url_for('propio.etiquetas.agregar') }}">
+  {{ selector() }}
+  <div class="dos">
+    <fieldset class="caja">
+      <legend>Imprimir</legend>
+      <label class="campo"><span>Copias</span><input type="number" name="copias" min="1" max="500" value="1"></label>
+      <div class="acciones">
+        <button class="exito" formaction="{{ url_for('propio.etiquetas.imprimir') }}" formtarget="_blank">PDF</button>
+        <button class="exito" formaction="{{ url_for('propio.etiquetas.imprimir') }}" name="modo" value="directo"
+               >Directo a impresora</button>
+        <button class="sec">Agregar a la cola</button>
+      </div>
+      <small class="suave">El código se crea en Productos. "Directo" usa la impresora de Windows del PC donde corre la app.</small>
+    </fieldset>
+    <fieldset class="caja">
+      <legend>Vista previa</legend>
+      <img id="vista" class="etiqueta" alt="Busca un producto" hidden>
+    </fieldset>
+  </div>
+</form>
+
+<fieldset class="caja">
+  <legend>Cola de impresión (varios productos de una vez)</legend>
+  {{ tabla(columnas, cola) }}
+  <div class="acciones">
+    {% for p in cola %}
+      <form method="post" action="{{ url_for('propio.etiquetas.quitar', pid=p.id) }}">
+        <button class="peligro mini">Quitar {{ p.codigo }}</button></form>
+    {% endfor %}
+  </div>
+  <form method="post" class="acciones" action="{{ url_for('propio.etiquetas.imprimir') }}">
+    <input type="hidden" name="origen" value="cola">
+    <button class="exito" formtarget="_blank">PDF de la cola</button>
+    <button class="exito" formaction="{{ url_for('propio.etiquetas.imprimir') }}" name="modo" value="directo"
+           >Cola directo a impresora</button>
+    <button class="sec" formaction="{{ url_for('propio.etiquetas.vaciar') }}">Vaciar</button>
+  </form>
+</fieldset>
+{% endblock %}
+{% block scripts %}
+<script>
+  const f = document.getElementById("form-etiqueta"), vista = document.getElementById("vista");
+  selectorProducto(f.querySelector("[data-selector]"), p => {
+    vista.src = `{{ url_for('propio.etiquetas.index') }}${p.id}.png?t=${Date.now()}`;
+    vista.hidden = false;
+    f.copias.select();
+  });
+</script>
+{% endblock %}

@@ -1,0 +1,69 @@
+{# Tabla genérica: columnas [(clave, título)], montos en pesos y clic en fila para editar #}
+{% macro tabla(columnas, filas, dinero=(), link=None, sel=None, clave='id', alto='') %}
+<div class="tabla {{ alto }}">
+  <table>
+    <thead><tr>{% for k, t in columnas %}<th>{{ t }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for f in filas %}
+      <tr {% if link %}data-href="{{ link }}{{ f[clave] }}"{% endif %}
+          class="{{ 'sel' if sel and f[clave] == sel }}">
+        {% for k, t in columnas %}
+          {% if k in dinero %}<td class="{{ 'neg' if (f[k] or 0) < 0 }}">{{ f[k]|pesos }}</td>
+          {% else %}<td>{{ '' if f[k] is none else f[k] }}</td>{% endif %}
+        {% endfor %}
+      </tr>
+    {% else %}
+      <tr><td colspan="{{ columnas|length }}" class="vacio">Sin datos</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endmacro %}
+
+{% macro campo(nombre, etiqueta, valor='', tipo='text', lista=None, extra='') %}
+<label class="campo"><span>{{ etiqueta }}</span>
+  <input type="{{ tipo }}" name="{{ nombre }}" value="{{ v(nombre, valor) }}"
+         {% if lista %}list="lista-{{ nombre }}"{% endif %} {{ extra|safe }}>
+  {% if lista %}<datalist id="lista-{{ nombre }}">{% for x in lista %}<option value="{{ x }}">{% endfor %}</datalist>{% endif %}
+</label>
+{% endmacro %}
+
+{% macro select(nombre, etiqueta, opciones, valor='') %}
+<label class="campo"><span>{{ etiqueta }}</span>
+  <select name="{{ nombre }}">
+    {% for o in opciones %}<option {{ 'selected' if o == v(nombre, valor) }}>{{ o }}</option>{% endfor %}
+  </select>
+</label>
+{% endmacro %}
+
+{# Pistolea el código o escribe el nombre: llena producto_id #}
+{% macro selector(pid='') %}
+<fieldset class="caja selector" data-selector>
+  <legend>Producto: pistolea el código o escribe el nombre</legend>
+  <input type="search" class="grande" list="lista-productos" autocomplete="off" autofocus
+         placeholder="Código o nombre y Enter">
+  <datalist id="lista-productos"></datalist>
+  <input type="hidden" name="producto_id" value="{{ v('producto_id', pid) }}">
+  <span class="info">—</span>
+</fieldset>
+{% endmacro %}
+
+{% macro boton_excel(endpoint) %}
+<a class="boton exito" href="{{ url_for('propio.' ~ endpoint, **request.args) }}">Exportar Excel</a>
+{% endmacro %}
+
+{% macro eliminar(url, pregunta) %}
+<form method="post" action="{{ url }}" onsubmit="return confirm('{{ pregunta }}')">
+  <button class="peligro">Eliminar</button>
+</form>
+{% endmacro %}
+
+{# Subir Excel: se envía solo al elegir el archivo #}
+{% macro importar(bp) %}
+<form method="post" action="{{ url_for('propio.' ~ bp ~ '.importar_excel') }}" enctype="multipart/form-data" class="fila">
+  <label class="boton sec"><span>Importar Excel</span>
+    <input type="file" name="archivo" accept=".xlsx,.xlsm,.xls,.csv" hidden
+           onchange="this.previousElementSibling.textContent = 'Importando…'; this.form.submit()"></label>
+  <a class="suave" href="{{ url_for('propio.' ~ bp ~ '.plantilla') }}">plantilla</a>
+</form>
+{% endmacro %}

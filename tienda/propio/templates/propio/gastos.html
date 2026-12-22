@@ -1,0 +1,42 @@
+{% extends "propio/base.html" %}
+{% from "propio/_macros.html" import tabla, campo, select, boton_excel, eliminar with context %}
+{% block titulo %}Gastos{% endblock %}
+{% block contenido %}
+<div class="dos">
+  <div>
+    <form method="post" action="{{ url_for('propio.gastos.guardar') }}">
+      <input type="hidden" name="id" value="{{ g.id or '' }}">
+      <input type="hidden" name="desde" value="{{ desde }}"><input type="hidden" name="hasta" value="{{ hasta }}">
+      <fieldset class="caja">
+        <legend>{{ '✎ Editando gasto del ' ~ g.fecha if g.id else 'Gasto' }}</legend>
+        {{ campo('fecha', 'Fecha', g.fecha or hoy, tipo='date') }}
+        {{ campo('tipo', 'Tipo de gasto', g.tipo, lista=tipos, extra='autofocus' if not g.id else '') }}
+        {{ campo('descripcion', 'Descripción', g.descripcion) }}
+        {{ campo('monto', 'Monto pagado (total)', g.monto, extra='inputmode="numeric"') }}
+        {{ select('doc_tipo', 'Documento', documentos, g.doc_tipo) }}
+        {{ campo('documento', 'N° documento', g.documento) }}
+        <div class="acciones">
+          <button>{{ 'Guardar cambios' if g.id else 'Registrar gasto' }}</button>
+          <a class="boton sec" href="{{ url_for('propio.gastos.index', desde=desde, hasta=hasta) }}">Nuevo</a>
+        </div>
+      </fieldset>
+    </form>
+    {% if g.id %}<div class="acciones">{{ eliminar(url_for('propio.gastos.eliminar', gid=g.id), '¿Eliminar este gasto?') }}</div>{% endif %}
+  </div>
+  <fieldset class="caja">
+    <legend>Gastos por tipo (período)</legend>
+    {{ tabla(col_tipo, por_tipo, dinero) }}
+    <div class="total rojo">Total gastos: {{ total|pesos }}</div>
+  </fieldset>
+</div>
+
+<form class="barra" method="get">
+  <label>Desde <input type="date" name="desde" value="{{ desde }}"></label>
+  <label>hasta <input type="date" name="hasta" value="{{ hasta }}"></label>
+  <input type="search" name="q" value="{{ q }}" placeholder="Buscar">
+  <button>Actualizar</button>
+  <span class="suave">Clic en un gasto para editarlo o eliminarlo</span>
+  <span class="relleno"></span>{{ boton_excel('gastos.excel') }}
+</form>
+{{ tabla(columnas, filas, dinero, link=url_for('propio.gastos.index', desde=desde, hasta=hasta, q=q) ~ '&id=', sel=g.id) }}
+{% endblock %}

@@ -22,6 +22,7 @@
   <h2>Pago</h2>
   <p><span class="ship-status {{ 'ok' if order.estado == 'aprobado' else '' }}">{{ estados.get(order.estado, order.estado) }}</span></p>
   <p class="admin-hint">Creado {{ order.fecha_creacion[:16] }} · actualizado {{ order.fecha_actualizacion[:16] }}{% if order.mp_pago_id %}<br>ID de pago Mercado Pago: <b>{{ order.mp_pago_id }}</b>{% endif %}</p>
+  {% if order.estado == 'aprobado' and not order.producto_nombre.startswith('Prueba de pago') %}<p class="admin-hint">Stock descontado: {{ order.stock_descontado or 'pendiente' }}</p>{% endif %}
   <form method="post" action="{{ url_for('pedidos.verify', order_id=order.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button outline small">Verificar en Mercado Pago</button></form>
 </section>
 {% if order.estado == 'aprobado' %}<section class="panel">

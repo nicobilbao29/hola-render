@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}Inventario{% endblock %} · Inventario</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="{{ url_for('propio.static', filename='app.css') }}">
+</head>
+<body data-base="{{ propio_base }}">
+<div class="layout">
+<aside class="lateral">
+  <a class="logo" href="{{ url_for('propio.dashboard.index') }}"><span class="logo-marca">Y</span><span>Yaproductos<small>Inventario</small></span></a>
+  <nav>
+    {% for ep, texto, ico in [
+        ('dashboard.index', 'Resumen', 'M3 13h8V3H3zm0 8h8v-6H3zm10 0h8V11h-8zm0-18v6h8V3z'),
+        ('productos.index', 'Productos', 'M20 7l-8-4-8 4v10l8 4 8-4zM4 7l8 4 8-4M12 11v10'),
+        ('stock.index', 'Stock', 'M4 6h16M4 12h16M4 18h10'),
+        ('entradas.index', 'Compras', 'M12 4v12m0 0l-5-5m5 5l5-5M4 20h16'),
+        ('salidas.index', 'Ventas', 'M12 20V8m0 0l-5 5m5-5l5 5M4 4h16'),
+        ('gastos.index', 'Gastos', 'M3 7h18v12H3zM3 11h18M7 15h3'),
+        ('etiquetas.index', 'Etiquetas', 'M3 12V4h8l10 10-8 8zM7.5 7.5h.01'),
+        ('configuracion.index', 'Configuración', 'M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z')] %}
+      <a href="{{ url_for('propio.' ~ ep) }}" class="{{ 'activa' if request.endpoint == 'propio.' ~ ep }}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="{{ ico }}"/></svg>{{ texto }}</a>
+    {% endfor %}
+  </nav>
+  <a class="volver" href="{{ url_for('admin') }}">← Volver al panel tienda</a>
+</aside>
+<div class="principal">
+<header class="titulo-pagina"><h1>{{ self.titulo() }}</h1></header>
+<main>
+  {% for tipo, msg in get_flashed_messages(with_categories=true) %}
+    <div class="aviso {{ tipo }}">{{ msg }}</div>
+  {% endfor %}
+  {% block contenido %}{% endblock %}
+</main>
+</div>
+</div>
+<script>
+  // El panel exige el token CSRF en cada formulario POST.
+  document.querySelectorAll('form[method="post"]').forEach(f => {
+    const i = document.createElement('input');
+    i.type = 'hidden'; i.name = 'csrf_token'; i.value = {{ csrf_token()|tojson }};
+    f.appendChild(i);
+  });
+</script>
+<script>
+  // Números a la derecha y en columnas parejas; textos largos con ancho mínimo.
+  const CANTIDADES = /cant|unid|vendid|stock|alto|ancho|largo|peso|fotos/i;
+  const marcar = raiz => raiz.querySelectorAll('td').forEach(td => {
+    const t = td.textContent.trim();
+    const th = td.closest('table')?.querySelectorAll('thead th')[td.cellIndex];
+    const dinero = /^[-−]?\s?\$\s?[\d.]+$|^[-−]?[\d.,]+\s?%$/.test(t);
+    const cantidad = /^[-−]?[\d.,]+$/.test(t) && th && CANTIDADES.test(th.textContent);
+    if (dinero || cantidad) { td.classList.add('num'); th?.classList.add('num'); }
+    else if (t.length > 16) td.classList.add('largo');
+  });
+  marcar(document);
+  new MutationObserver(m => m.forEach(x => x.target.closest && marcar(x.target))).observe(document.body, {childList: true, subtree: true});
+</script>
+<script src="{{ url_for('propio.static', filename='app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

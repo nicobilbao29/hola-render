@@ -20,6 +20,8 @@ tienda/             Módulos de la aplicación
   pagos.py            Carrito, Mercado Pago y descuento de compra directa
   notificaciones.py   Aviso de venta por WhatsApp (CallMeBot)
   seo.py              Open Graph, JSON-LD, sitemap.xml y robots.txt
+  propio/             Inventario propio (kardex): productos, compras, ventas, gastos y etiquetas.
+                      Base aparte DATA_DIR/inventario.db; las ventas web entran solas como salida "Web"
   imagenes.py         Carga y descarga segura de fotos
   respaldos.py        Respaldo y restauración del catálogo
 templates/          Páginas (catálogo, producto, panel)

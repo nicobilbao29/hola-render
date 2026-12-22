@@ -1,0 +1,50 @@
+{% extends "propio/base.html" %}
+{% from "propio/_macros.html" import tabla, campo, select, selector, boton_excel, eliminar, importar with context %}
+{% block titulo %}Entradas / Compras{% endblock %}
+{% block contenido %}
+<form method="post" action="{{ url_for('propio.entradas.guardar') }}" id="form-entrada">
+  <input type="hidden" name="id" value="{{ m.id or '' }}">
+  {{ selector(m.producto_id) }}
+  <fieldset class="caja">
+    <legend>{{ '✎ Editando compra del ' ~ m.fecha if m.id else 'Compra' }}</legend>
+    <div class="dos">
+      <div>
+        {{ campo('fecha', 'Fecha', m.fecha or hoy, tipo='date') }}
+        {{ campo('cantidad', 'Cantidad', m.cantidad or 1, extra='inputmode="numeric"') }}
+        {{ campo('costo', 'Costo unitario pagado (c/IVA)', m.costo, extra='inputmode="numeric"') }}
+        {{ select('doc_tipo', 'Tipo documento', documentos, m.doc_tipo) }}
+        {{ campo('documento', 'N° documento', m.documento) }}
+        {{ campo('nota', 'Nota', m.nota) }}
+      </div>
+      <pre class="calculo" id="calculo"></pre>
+    </div>
+    <div class="acciones">
+      <button>{{ 'Guardar cambios' if m.id else 'Registrar entrada' }}</button>
+      <a class="boton sec" href="{{ url_for('propio.entradas.index') }}">Nuevo</a>
+    </div>
+  </fieldset>
+</form>
+{% if m.id %}
+  <div class="acciones">{{ eliminar(url_for('propio.entradas.eliminar', mid=m.id), '¿Eliminar esta compra? El stock se descuenta.') }}</div>
+{% endif %}
+
+<div class="barra">
+  <span class="suave">Clic en una compra para editarla o eliminarla</span>
+  <span class="relleno"></span>{{ importar('entradas') }}{{ boton_excel('entradas.excel') }}
+</div>
+{{ tabla(columnas, filas, dinero, link=url_for('propio.entradas.index') ~ '?id=', sel=m.id) }}
+{% endblock %}
+{% block scripts %}
+<script>
+  const f = document.getElementById("form-entrada");
+  selectorProducto(f.querySelector("[data-selector]"), () => f.cantidad.focus());
+  function calcular() {
+    const cantidad = numero(f.cantidad.value), iva = f.doc_tipo.value === "Factura" ? {{ IVA }} : 0;
+    const neto = numero(f.costo.value) / (1 + iva / 100) * cantidad, credito = neto * iva / 100;
+    document.getElementById("calculo").textContent =
+      `Neto:         ${pesos(neto)}\nIVA crédito:  ${pesos(credito)}\nTotal:        ${pesos(neto + credito)}`;
+  }
+  f.addEventListener("input", calcular);
+  calcular();
+</script>
+{% endblock %}

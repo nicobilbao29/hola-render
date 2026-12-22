@@ -579,6 +579,8 @@ def create_app(test_config=None):
     install_despachos(app, db, private)
     from tienda.pedidos import install as install_pedidos
     install_pedidos(app, db, private)
+    from tienda.propio import install as install_propio
+    install_propio(app)
     return app
 
 

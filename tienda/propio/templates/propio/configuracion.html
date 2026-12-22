@@ -1,0 +1,77 @@
+{% extends "propio/base.html" %}
+{% from "propio/_macros.html" import campo with context %}
+{% block titulo %}Configuración{% endblock %}
+{% block contenido %}
+<div class="barra"><span class="relleno"></span>
+  <a class="boton exito" href="{{ url_for('propio.configuracion.excel') }}">Exportar Excel</a></div>
+
+<div class="cuatro">
+  {% for tabla, titulo in secciones %}
+    <fieldset class="caja">
+      <legend>{{ titulo }}</legend>
+      <div class="tabla">
+        <table>
+          <thead><tr><th>Nombre</th><th>En uso</th><th></th></tr></thead>
+          <tbody>
+          {% for c in catalogos[tabla] %}
+            <tr>
+              <td>
+                <form method="post" class="en-linea"
+                      action="{{ url_for('propio.configuracion.renombrar', tabla=tabla, id_=c.id) }}">
+                  <input name="nombre" value="{{ c.nombre }}" onchange="this.form.submit()" title="Edita y presiona Enter para renombrar">
+                </form>
+              </td>
+              <td>{{ c.en_uso }}</td>
+              <td>
+                <form method="post" action="{{ url_for('propio.configuracion.eliminar', tabla=tabla, id_=c.id) }}"
+                      onsubmit="return confirm('¿Eliminar {{ c.nombre }}?')">
+                  <button class="peligro mini" {{ 'disabled title="Está en uso"'|safe if c.en_uso }}>✕</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <form method="post" class="fila" action="{{ url_for('propio.configuracion.agregar', tabla=tabla) }}">
+        <input name="nombre" placeholder="Nuevo…" required><button>Agregar</button>
+      </form>
+    </fieldset>
+  {% endfor %}
+</div>
+
+<fieldset class="caja">
+  <legend>Datos de la etiqueta</legend>
+  <div class="dos">
+    <form method="post" action="{{ url_for('propio.configuracion.guardar_etiqueta') }}" id="form-ajustes">
+      {% for k, texto in campos %}{{ campo(k, texto, ajustes[k]) }}{% endfor %}
+      <label class="campo"><span>Resolución impresora</span>
+        <select name="dpi">{% for d in ['203', '300'] %}
+          <option {{ 'selected' if d == ajustes.dpi }}>{{ d }}</option>{% endfor %}</select></label>
+      <small class="suave">La mayoría de las impresoras térmicas son de 203 dpi</small>
+      <div class="acciones"><button>Guardar</button></div>
+    </form>
+    <img id="muestra" class="etiqueta" alt="Vista previa">
+  </div>
+</fieldset>
+{% endblock %}
+{% block scripts %}
+<script>
+  const f = document.getElementById("form-ajustes"), img = document.getElementById("muestra");
+  const actualizar = () => img.src = "{{ url_for('propio.configuracion.muestra') }}?" + new URLSearchParams(new FormData(f));
+  f.addEventListener("input", debounce(actualizar, 300));
+  actualizar();
+</script>
+<section class="caja">
+  <h2>Base de datos del inventario</h2>
+  <p class="suave">Descarga una copia, o sube el <b>inventario.db</b> que genera <code>migrar_mysql.py</code> en tu PC para traer tus datos de MySQL. Al subir, la base actual se respalda en el servidor.</p>
+  <div class="fila">
+    <a class="boton exito" href="{{ url_for('propio.descargar_base') }}">Descargar inventario.db</a>
+    <form method="post" action="{{ url_for('propio.subir_base') }}" enctype="multipart/form-data" class="fila"
+          onsubmit="return confirm('¿Reemplazar la base actual por este archivo?')">
+      <input type="file" name="base" accept=".db" required>
+      <button>Subir base</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

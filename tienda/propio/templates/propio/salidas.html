@@ -1,0 +1,64 @@
+{% extends "propio/base.html" %}
+{% from "propio/_macros.html" import tabla, campo, select, selector, boton_excel, eliminar with context %}
+{% block titulo %}Salidas / Ventas{% endblock %}
+{% block contenido %}
+<form method="post" action="{{ url_for('propio.salidas.guardar') }}" id="form-venta">
+  <input type="hidden" name="id" value="{{ m.id or '' }}">
+  {{ selector(m.producto_id) }}
+  <div class="dos">
+    <fieldset class="caja">
+      <legend>{{ '✎ Editando venta del ' ~ m.fecha if m.id else 'Venta' }}</legend>
+      {{ campo('fecha', 'Fecha', m.fecha or hoy, tipo='date') }}
+      {{ campo('cantidad', 'Cantidad', m.cantidad or 1, extra='inputmode="numeric"') }}
+      {{ campo('precio', 'Precio unitario (c/IVA)', m.precio_unitario, extra='inputmode="numeric"') }}
+      {{ select('canal', 'Canal', canales, m.canal) }}
+      {{ campo('orden_ml', 'N° orden ML', m.orden_ml) }}
+      {{ campo('nota', 'Nota', m.nota) }}
+    </fieldset>
+    <fieldset class="caja">
+      <legend>Lo que me cobra Mercado Libre</legend>
+      {% for clave, _, texto, _ in cargos %}{{ campo(clave, texto, m[clave]) }}{% endfor %}
+      <pre class="calculo" id="calculo"></pre>
+    </fieldset>
+  </div>
+  <div class="acciones">
+    <button>{{ 'Guardar cambios' if m.id else 'Registrar venta' }}</button>
+    <a class="boton sec" href="{{ url_for('propio.salidas.index') }}">Nuevo</a>
+  </div>
+</form>
+{% if m.id %}
+  <div class="acciones">{{ eliminar(url_for('propio.salidas.eliminar', mid=m.id), '¿Eliminar esta venta? El stock vuelve a bodega.') }}</div>
+{% endif %}
+
+<div class="barra">
+  <span class="suave">Clic en una venta para editarla o eliminarla</span>
+  <span class="relleno"></span>{{ boton_excel('salidas.excel') }}
+</div>
+{{ tabla(columnas, filas, dinero, link=url_for('propio.salidas.index') ~ '?id=', sel=m.id) }}
+{% endblock %}
+{% block scripts %}
+<script>
+  const f = document.getElementById("form-venta");
+  const POR_UNIDAD = {{ cargos|selectattr(3)|map(attribute=0)|list|tojson }};
+  const CARGOS = {{ cargos|map(attribute=0)|list|tojson }};
+  let producto = null;
+  selectorProducto(f.querySelector("[data-selector]"), p => { producto = p; f.cantidad.focus(); calcular(); });
+
+  function calcular() {
+    const cantidad = numero(f.cantidad.value);
+    const precio = f.canal.value === "Merma" ? 0 : numero(f.precio.value);
+    let cargos = 0;
+    for (const c of CARGOS) {
+      const t = f[c].value.trim();
+      const monto = t.endsWith("%") ? precio * numero(t.slice(0, -1)) / 100 : numero(t);
+      cargos += Math.round(POR_UNIDAD.includes(c) ? monto * cantidad : monto);
+    }
+    const cobrado = cantidad * precio, costo = producto ? producto.costo_prom * cantidad : 0;
+    document.getElementById("calculo").textContent =
+      `Total cargos:  ${pesos(cargos)}\nTe depositan:  ${pesos(cobrado - cargos)}\n` +
+      `Ganancia:      ${pesos(cobrado / (1 + {{ IVA }} / 100) - costo - cargos)}`;
+  }
+  f.addEventListener("input", calcular);
+  calcular();
+</script>
+{% endblock %}

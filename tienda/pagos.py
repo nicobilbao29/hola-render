@@ -4,6 +4,7 @@ import hmac
 import json
 import os
 import re
+import threading
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlsplit
 import requests
@@ -69,7 +70,7 @@ def install(app, db, limiter):
             producto_id INTEGER NOT NULL, nombre TEXT NOT NULL,
             cantidad INTEGER NOT NULL CHECK(cantidad > 0), precio INTEGER NOT NULL CHECK(precio > 0))''')
         columns = {r[1] for r in conn.execute('PRAGMA table_info(catalogo_pagos)')}
-        for column, kind in (('cliente_nombre', "TEXT NOT NULL DEFAULT ''"), ('cliente_comuna', "TEXT NOT NULL DEFAULT ''"), ('notificado', 'INTEGER NOT NULL DEFAULT 0'), ('descuento', 'INTEGER NOT NULL DEFAULT 0')):
+        for column, kind in (('cliente_nombre', "TEXT NOT NULL DEFAULT ''"), ('cliente_comuna', "TEXT NOT NULL DEFAULT ''"), ('notificado', 'INTEGER NOT NULL DEFAULT 0'), ('descuento', 'INTEGER NOT NULL DEFAULT 0'), ('stock_descontado', "TEXT NOT NULL DEFAULT ''")):
             if column not in columns:
                 conn.execute(f'ALTER TABLE catalogo_pagos ADD COLUMN {column} {kind}')
 
@@ -131,6 +132,7 @@ def install(app, db, limiter):
                 items = order_items(conn, order)
         if first:
             notify_sale(sale_message(order, items, payment.get('payer')))
+            discount_stock(order)
         return True
 
     def check_order(order_id):
@@ -154,6 +156,20 @@ def install(app, db, limiter):
                 return False
             payment_id = str(results[0].get('id', ''))
         return bool(payment_id) and sync_payment(payment_id)
+
+    def discount_stock(order):
+        # Resta lo vendido en ML y en el catálogo, en segundo plano para responder rápido a Mercado Pago.
+        inventory = current_app.extensions.get('inventario')
+        if not inventory or order['producto_nombre'].startswith('Prueba de pago'):
+            return
+        app_obj = current_app._get_current_object()
+        def run():
+            with app_obj.app_context():
+                try:
+                    inventory['discount_order'](order['id'])
+                except Exception:  # nunca botar el hilo: el pedido queda marcado para revisar
+                    app_obj.logger.exception('No se pudo descontar stock del pedido %s.', order['id'][:10])
+        threading.Thread(target=run, daemon=True).start()
 
     def order_items(conn, order):
         rows = conn.execute('SELECT * FROM catalogo_pago_items WHERE pago_id=?', (order['id'],)).fetchall()

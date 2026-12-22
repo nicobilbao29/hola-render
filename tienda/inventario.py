@@ -2,12 +2,13 @@
 No es un kardex ni presupone que el stock publicado sea el stock físico.
 """
 import os
+import re
 import io
 import zipfile
 from xml.etree.ElementTree import Element, SubElement, tostring
 import secrets
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from flask import Blueprint, Response, flash, redirect, render_template, request, url_for
 from tienda import mercadolibre as meli
@@ -39,8 +40,12 @@ def install(app, db, private):
                 sql += ' LIMIT 101 OFFSET ?'; args.append((page-1)*100)
             return [dict(r) for r in c.execute(sql,args)]
 
-    def update(item_id, expected, quantity):
-        if not meli.ITEM.fullmatch(item_id) or type(expected) is not int or type(quantity) is not int or not all(0<=n<=999999 for n in (expected,quantity)):
+    def update(item_id, expected, quantity, sold=None):
+        # sold: unidades vendidas fuera de ML; se restan del stock que ML tenga en ese momento.
+        if sold is not None:
+            expected = quantity = 0
+        if not meli.ITEM.fullmatch(item_id) or type(expected) is not int or type(quantity) is not int or not all(0<=n<=999999 for n in (expected,quantity)) \
+                or (sold is not None and (type(sold) is not int or not 1<=sold<=999)):
             return {'error':'ID y cantidades enteras de 0 a 999999 requeridos.'},400
         # Comparte el bloqueo con el worker y el cambio de cuenta. Nunca renueva desde otro servidor.
         try:
@@ -57,6 +62,11 @@ def install(app, db, private):
                 current=fetch()
                 if current.get('variations') or (current.get('shipping') or {}).get('logistic_type')=='fulfillment':
                     return {'error':'Variaciones o Full requieren un flujo de stock específico.'},409
+                if sold is not None:
+                    expected=current.get('available_quantity')
+                    if type(expected) is not int:
+                        return {'error':'Mercado Libre no informó el stock actual.'},502
+                    quantity=max(0,expected-sold)
                 if current.get('available_quantity')!=expected:
                     ml['enqueue']([item_id])
                     return {'error':'El stock cambió en Mercado Libre. Actualiza la pantalla y revisa el conteo.', 'stock':current.get('available_quantity')},409
@@ -80,6 +90,43 @@ def install(app, db, private):
             return {'error':str(e)+' Verifica el stock real antes de reintentar.'}, e.status if e.status in (400,401,403,404,409,429) else 502
         except (TimeoutError,sqlite3.Error,OSError):
             return {'error':'Operación temporalmente no disponible. Consulta Mercado Libre antes de repetir.'},503
+
+    def discount_order(order_id):
+        """Resta del stock (ML y catálogo) lo vendido en una orden pagada de la página. Una sola vez por orden."""
+        with db() as c:
+            if not c.execute("UPDATE catalogo_pagos SET stock_descontado='en curso' WHERE id=? AND stock_descontado=''",(order_id,)).rowcount:
+                return
+            items=c.execute('''SELECT i.producto_id,i.nombre,i.cantidad,m.item_id FROM catalogo_pago_items i
+                LEFT JOIN catalogo_ml_items m ON m.producto_id=i.producto_id WHERE i.pago_id=?''',(order_id,)).fetchall()
+        notas=[]
+        for it in items:
+            if it['item_id']:
+                body,status=update(it['item_id'],None,None,sold=it['cantidad'])
+                notas.append(f"{it['nombre'][:40]}: ML {body['stock']}" if status==200 else f"{it['nombre'][:40]}: revisar en ML ({body.get('error','error')})")
+            else:
+                with db() as c:
+                    c.execute('UPDATE catalogo_productos SET stock=MAX(0,stock-?) WHERE id=?',(it['cantidad'],it['producto_id']))
+                notas.append(f"{it['nombre'][:40]}: stock local -{it['cantidad']}")
+        propio=app.extensions.get('inventario_propio')
+        if propio:
+            with db() as c:
+                order=c.execute('SELECT id,fecha_actualizacion,descuento FROM catalogo_pagos WHERE id=?',(order_id,)).fetchone()
+                venta=sale_lines(c,order)
+            notas+=propio['registrar_venta'](venta['pedido'],venta['fecha'],venta['items'])
+        with db() as c:
+            c.execute('UPDATE catalogo_pagos SET stock_descontado=? WHERE id=?',(' · '.join(notas)[:900] or 'sin productos',order_id))
+
+    def sale_lines(c, o):
+        """Pedido como venta: precio unitario con el descuento de compra directa repartido."""
+        items=c.execute('''SELECT i.producto_id,i.nombre,i.cantidad,i.precio,m.item_id FROM catalogo_pago_items i
+            LEFT JOIN catalogo_ml_items m ON m.producto_id=i.producto_id WHERE i.pago_id=?''',(o['id'],)).fetchall()
+        subtotal=sum(i['cantidad']*i['precio'] for i in items) or 1
+        factor=1-o['descuento']/subtotal
+        return {'pedido':'YP-'+o['id'][:10].upper(),'fecha':o['fecha_actualizacion'][:10],
+                'items':[{'sku':'CAT-%04d'%i['producto_id'],'item_id':i['item_id'],'nombre':i['nombre'],'cantidad':i['cantidad'],
+                          'precio_unitario':round(i['precio']*factor)} for i in items]}
+
+    app.extensions['inventario']={'discount_order':discount_order}
 
     @bp.get('/admin/inventario')
     @private
@@ -117,10 +164,8 @@ def install(app, db, private):
 
     @bp.route('/api/inventario/stock',methods=['GET','POST'])
     def api_stock():
-        key=app.config['INVENTARIO_API_KEY']
-        if not key or len(key)<32: return {'error':'API de inventario no habilitada.'},503
-        auth=request.headers.get('Authorization','')
-        if not secrets.compare_digest(auth.encode(),('Bearer '+key).encode()): return {'error':'No autorizado.'},401
+        denied=api_denied()
+        if denied: return denied
         if not ml['get']('seller'): return {'error':'Mercado Libre no conectado.'},503
         if request.method=='POST':
             body=request.get_json(silent=True)
@@ -132,6 +177,27 @@ def install(app, db, private):
         result=rows(item_id,q=request.args.get('q','')[:120],page=page)
         if item_id and not result: return {'error':'Publicación no vinculada.'},404
         return {'productos':result[:100],'pagina':page,'hay_mas':len(result)>100,'fuente':'espejo_local_de_mercado_libre'}
+
+    def api_denied():
+        key=app.config['INVENTARIO_API_KEY']
+        if not key or len(key)<32: return {'error':'API de inventario no habilitada.'},503
+        auth=request.headers.get('Authorization','')
+        if not secrets.compare_digest(auth.encode(),('Bearer '+key).encode()): return {'error':'No autorizado.'},401
+        return None
+
+    @bp.get('/api/ventas-web')
+    def api_web_sales():
+        """Ventas pagadas en la página, para registrarlas como salidas en el inventario propio."""
+        denied=api_denied()
+        if denied: return denied
+        desde=request.args.get('desde','')
+        if not re.fullmatch(r'\d{4}-\d{2}-\d{2}',desde): desde=(datetime.now(timezone.utc)-timedelta(days=30)).date().isoformat()
+        with db() as c:
+            orders=c.execute('''SELECT id,fecha_actualizacion,descuento,envio_costo FROM catalogo_pagos
+                WHERE estado='aprobado' AND producto_nombre NOT LIKE 'Prueba de pago%' AND fecha_actualizacion>=?
+                ORDER BY fecha_actualizacion''',(desde,)).fetchall()
+            ventas=[{**sale_lines(c,o),'envio_cobrado':o['envio_costo']} for o in orders]
+        return {'ventas':ventas,'desde':desde}
 
     from tienda.editor_ml import install_editor
     install_editor(bp, app, ml, data, rows, private)

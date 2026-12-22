@@ -1,0 +1,83 @@
+{% extends "propio/base.html" %}
+{% from "propio/_macros.html" import tabla, campo, boton_excel, eliminar, importar with context %}
+{% block titulo %}Productos{% endblock %}
+{% block contenido %}
+<div class="dos ancho-der">
+  <section>
+    <form class="barra" method="get">
+      <input type="search" name="q" value="{{ q }}" placeholder="Código, nombre, código ML, bodega o ubicación">
+      <button>Buscar</button>
+      {{ boton_excel('productos.excel') }}
+    </form>
+    {{ importar('productos') }}
+    {{ tabla(columnas, filas, link=url_for('propio.productos.index', q=q) ~ '&id=', sel=p.id, alto='alta') }}
+  </section>
+
+  <section>
+    <form method="post" action="{{ url_for('propio.productos.guardar') }}" enctype="multipart/form-data" id="form-producto">
+      <input type="hidden" name="id" value="{{ p.id or '' }}">
+      <fieldset class="caja">
+        <legend>{{ 'Editar producto' if p.id else 'Nuevo producto' }}</legend>
+        {% for k, texto, cat in datos %}
+          {{ campo(k, texto, p[k], lista=listas[cat] if cat else None,
+                   extra='autofocus' if k == 'codigo' and not p.id else '') }}
+        {% endfor %}
+      </fieldset>
+      <fieldset class="caja">
+        <legend>Medidas del paquete (Mercado Libre)</legend>
+        <div class="fila">
+          {% for k, texto, _ in medidas %}{{ campo(k, texto, p[k], extra='inputmode="decimal"') }}{% endfor %}
+        </div>
+      </fieldset>
+      <fieldset class="caja">
+        <legend>Fotos ({{ fotos|length }}/10) · la primera es la principal</legend>
+        <div class="fotos">
+          {% for f in fotos %}
+            <figure>
+              <a href="{{ f|foto_url }}" target="_blank"><img src="{{ f|foto_url }}" alt="Foto {{ loop.index }}"></a>
+              <figcaption>
+                {% if not loop.first %}
+                  <button class="sec mini" form="principal-{{ loop.index0 }}" title="Hacer principal">★</button>
+                {% endif %}
+                <button class="peligro mini" form="quitar-{{ loop.index0 }}" title="Quitar">✕</button>
+              </figcaption>
+            </figure>
+          {% endfor %}
+        </div>
+        <div class="fotos" id="pendientes"></div>
+        <div class="fila">
+          <label class="boton sec">+ Agregar fotos
+            <input type="file" name="fotos" accept="image/*" multiple hidden id="input-fotos">
+          </label>
+          <button type="button" class="exito" id="abrir-camara">Cámara</button>
+        </div>
+        <small class="suave">Las fotos nuevas se guardan al apretar Guardar</small>
+      </fieldset>
+      <div class="acciones">
+        <button>Guardar</button>
+        <a class="boton sec" href="{{ url_for('propio.productos.index', q=q) }}">Nuevo</a>
+      </div>
+    </form>
+    {% if p.id %}
+      <div class="acciones">{{ eliminar(url_for('propio.productos.eliminar', pid=p.id), '¿Eliminar ' ~ p.nombre ~ '?') }}</div>
+      {% for f in fotos %}
+        <form method="post" id="quitar-{{ loop.index0 }}" onsubmit="return confirm('¿Quitar esta foto?')"
+              action="{{ url_for('propio.productos.quitar_foto', pid=p.id, i=loop.index0) }}"></form>
+        <form method="post" id="principal-{{ loop.index0 }}"
+              action="{{ url_for('propio.productos.foto_principal', pid=p.id, i=loop.index0) }}"></form>
+      {% endfor %}
+    {% endif %}
+  </section>
+</div>
+
+<dialog id="camara">
+  <select id="lista-camaras"></select>
+  <video autoplay playsinline muted></video>
+  <div class="acciones">
+    <button type="button" class="exito" id="capturar">Capturar</button>
+    <button type="button" class="sec" id="cerrar-camara">Listo</button>
+  </div>
+  <small class="suave" id="estado-camara">Puedes capturar varias fotos seguidas (barra espaciadora)</small>
+</dialog>
+{% endblock %}
+{% block scripts %}<script>fotosProducto();</script>{% endblock %}
