@@ -56,6 +56,15 @@
       <input type="hidden" name="pide_guia" value="1">
       <h3>Guía de talles *</h3>
       <p class="suave">Mercado Libre exige una guía de talles para ropa. Cada modelo tiene sus medidas: crea una guía por modelo, o reusa la de otro producto del mismo modelo (aparecen al escribir en N° de guía).</p>
+      {% if mis_guias %}
+        <label class="campo"><span>Tus guías en ML</span>
+          <select onchange="if(this.value){ this.form.guia.value=this.value; this.form.querySelector('[name=accion][value=guia]').click(); }">
+            <option value="">— elige una guía —</option>
+            {% for gid, gn in mis_guias %}<option value="{{ gid }}" {{ 'selected' if gid == guia }}>{{ gn }} (N° {{ gid }})</option>{% endfor %}
+          </select></label>
+      {% elif not f.attr_GENDER %}
+        <p class="suave">Llena <b>Género</b> arriba y aprieta «Cargar tallas» para ver la lista de tus guías.</p>
+      {% endif %}
       <div class="fila">
         <label class="campo"><span>N° de guía</span><input name="guia" value="{{ guia }}" inputmode="numeric" placeholder="N° de guía, o MLC de una publicación que la use" list="guias-ant"></label>
         <datalist id="guias-ant">{% for gid, gn in guias %}<option value="{{ gid }}">{{ gn }}</option>{% endfor %}</datalist>
@@ -64,7 +73,7 @@
       <p><a href="{{ url_for('propio.mercadolibre.guia', pid=p.id, categoria=cat.id, q=f.titulo or titulo, genero=f.attr_GENDER or '') }}">Crear guía para este modelo →</a></p>
       {% if filas %}
         <label class="campo"><span>Talla de esta prenda *</span><select name="guia_fila"><option value="">—</option>
-          {% for fid, texto in filas %}<option value="{{ fid }}" {{ 'selected' if f.guia_fila == fid or (not f.guia_fila and texto.split(' · ')[0]|lower == (f.attr_SIZE or '')|lower) }}>{{ texto }}</option>{% endfor %}
+          {% for fid, texto in filas %}<option value="{{ fid }}" {{ 'selected' if f.guia_fila == fid or (not f.guia_fila and texto.split(' · ')[0]|lower == (f.attr_SIZE or p.talla or '')|lower) }}>{{ texto }}</option>{% endfor %}
         </select></label>
       {% endif %}
       {% endif %}

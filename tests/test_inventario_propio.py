@@ -455,5 +455,39 @@ class InventarioPropioTest(unittest.TestCase):
         self.assertIn('necesita guía de talles', html)
 
 
+    def test_lista_de_mis_guias_de_ml_al_publicar(self):
+        from unittest.mock import patch
+        from tienda.propio import publicar_ml
+        publicar_ml._CACHE.clear()
+        self.admin(); self.preparar_ml()
+        pid = self.producto('VE0007', '', stock=1, talla='S')
+        busqueda = {}
+
+        def ml(path, data=None, method=None):
+            if path.endswith('/attributes'):
+                return [{'id': 'GENDER', 'name': 'Género', 'tags': {'required': True}, 'values': [{'id': '339665', 'name': 'Mujer'}]},
+                        {'id': 'SIZE_GRID_ID', 'name': 'Guía', 'tags': {}}]
+            if path.startswith('/categories/'):
+                return {'path_from_root': [{'name': 'Vestidos'}]}
+            if 'domain_discovery' in path:
+                return [{'category_id': 'MLC1', 'domain_id': 'MLC-DRESSES'}]
+            if path.startswith('/catalog/charts/search'):
+                busqueda.update(data)
+                return {'charts': [{'id': '10', 'names': {'MLC': 'Estándar ML'}, 'type': 'STANDARD'},
+                                   {'id': '664737', 'names': {'MLC': 'talla'}, 'type': 'SPECIFIC'}]}
+            if path == '/catalog/charts/664737':
+                return {'main_attribute_id': 'SIZE', 'rows': [{'id': '664737:3', 'attributes': [{'id': 'SIZE', 'values': [{'name': 'S'}]}]}]}
+            return {}
+        with patch('tienda.propio.publicar_ml._ml', side_effect=ml):
+            self.post(f'mercado-libre/publicar/{pid}', accion='guia', categoria='MLC1', titulo='Vestido fiesta', attr_GENDER='Mujer')
+            html = self.client.get(f'/admin/stock-propio/mercado-libre/publicar/{pid}?categoria=MLC1').get_data(as_text=True)
+            self.assertIn('talla (N° 664737)', html)
+            self.assertLess(html.index('talla (N° 664737)'), html.index('Estándar ML'))       # la tuya primero
+            self.assertEqual((busqueda['domain_id'], busqueda['seller_id']), ('DRESSES', 123))
+            self.post(f'mercado-libre/publicar/{pid}', accion='guia', categoria='MLC1', titulo='Vestido fiesta', attr_GENDER='Mujer', guia='664737')
+            html = self.client.get(f'/admin/stock-propio/mercado-libre/publicar/{pid}?categoria=MLC1').get_data(as_text=True)
+        self.assertIn('<option value="664737:3" selected>S</option>', html)
+
+
 if __name__ == '__main__':
     unittest.main()

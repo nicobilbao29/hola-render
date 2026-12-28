@@ -69,7 +69,13 @@ def publicar(pid):
             if (publicar_ml.pide_guia(cat) or f.get("pide_guia") or request.args.get("guia_si")
                     or aj.get(f"guia_p{pid}")):
                 guia = f.get("guia") or aj.get(f"guia_p{pid}", "")  # cada producto (modelo) tiene su guía
-                ctx.update(pide_guia=True, guia=guia, filas=[], guias=publicar_ml.guias_guardadas(aj, cat))
+                ctx.update(pide_guia=True, guia=guia, filas=[], guias=publicar_ml.guias_guardadas(aj, cat), mis_guias=[])
+                genero, _ = _genero(cat, f.get("attr_GENDER", ""))
+                if genero:  # lista de tus guías en ML, como el selector de Mercado Libre
+                    try:
+                        ctx["mis_guias"] = publicar_ml.buscar_guias(cat, f.get("titulo") or titulo, genero[0])
+                    except ValueError as ex:
+                        flash(f"No pude traer tus guías de ML: {ex}", "error")
                 if guia:
                     guia = publicar_ml.resolver_guia(guia)  # acepta el MLC de una publicación que ya la usa
                     ctx.update(guia=guia, filas=publicar_ml.filas_guia(guia))

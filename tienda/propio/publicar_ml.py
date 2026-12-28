@@ -412,3 +412,15 @@ def plantilla(texto):
     datos = {'dominio': g.get('domain_id', ''), 'tipo': g.get('measure_type') or CUERPO, 'generales': generales,
              'filas': len(g.get('rows') or []), 'nombre': (g.get('names') or {}).get('MLC', '')}
     return {'principal': principal, 'generales': [], 'columnas': orden[:14], 'crudo': ''}, iniciales, datos
+
+
+def buscar_guias(cid, titulo, genero_id):
+    """Guías de talles de tu cuenta para este tipo de prenda y género: [(id, nombre)], las tuyas primero."""
+    dom = dominio(cid, titulo)
+    seller = current_app.extensions['mercadolibre']['get']('seller')
+    res = _ml('/catalog/charts/search?limit=100', {
+        'domain_id': dom, 'site_id': 'MLC', 'seller_id': int(seller) if str(seller).isdigit() else seller,
+        'attributes': [{'id': 'GENDER', 'values': [{'id': genero_id}]}]}, 'POST')
+    guias = [g for g in (res.get('charts') or []) if isinstance(g, dict) and g.get('id')]
+    guias.sort(key=lambda g: g.get('type') != 'SPECIFIC')  # primero las que creaste tú
+    return [(str(g['id']), (g.get('names') or {}).get('MLC') or f"Guía {g['id']}") for g in guias]
