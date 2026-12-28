@@ -42,7 +42,8 @@
       <input name="nombre_tabla" placeholder="Nombre, ej. tabla vestidos" value="{{ f.nombre_tabla or '' }}" style="max-width:240px">
       <button type="button" class="sec" onclick="hacer(this.form, 'descargar')">Descargar tabla</button>
     </div>
-    {% if ficha.crudo %}
+    {% if copia_de %}<p class="suave">Columnas copiadas de tu guía «{{ copia_de }}» (ML no informó cuáles usar). Llena las medidas de este modelo.</p>{% endif %}
+    {% if ficha.crudo and not copia_de %}
     <p class="aviso error">Mercado Libre no informó qué medidas lleva esta guía, así que por ahora solo puedes poner la talla.
       Prueba con <a href="{{ url_for('propio.mercadolibre.guia', pid=p.id, categoria=cid, q=titulo, genero=genero[0], tipo=(CUERPO if tipo == PRENDA else PRENDA)) }}">medidas {{ 'del cuerpo' if tipo == PRENDA else 'de la prenda' }}</a>,
       o copia el detalle de abajo y mándaselo a quien te ayuda con la app.</p>

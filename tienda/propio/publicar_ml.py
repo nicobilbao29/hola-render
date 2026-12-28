@@ -326,9 +326,7 @@ def crear_guia(dom, genero, nombre, ficha, filas, marca, tipo=PRENDA):
     def valor(c, texto):
         if c['valores']:
             vid = {n.lower(): i for i, n in c['valores']}.get(texto.lower())
-            if not vid:
-                raise PublicarError(f'«{texto}» no es válido en {c["nombre"]}: elige uno de la lista')
-            return {'id': vid, 'name': texto}
+            return {'id': vid, 'name': texto} if vid else {'name': texto}  # si no está en la lista, ML lo valida
         return {'name': f'{texto} cm' if c['medida'] and texto.replace(',', '.').replace('.', '', 1).isdigit() else texto}
 
     rows = []

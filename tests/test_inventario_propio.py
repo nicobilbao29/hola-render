@@ -489,5 +489,43 @@ class InventarioPropioTest(unittest.TestCase):
         self.assertIn('<option value="664737:3" selected>S</option>', html)
 
 
+    def test_crear_guia_usa_columnas_de_una_guia_tuya_si_ml_no_las_informa(self):
+        from unittest.mock import patch
+        self.admin(); self.preparar_ml()
+        pid = self.producto('VE0008', '', stock=1, talla='M')
+        guia = {'id': '664737', 'domain_id': 'DRESSES', 'measure_type': 'BODY_MEASURE', 'main_attribute_id': 'SIZE',
+                'names': {'MLC': 'talla'}, 'attributes': [{'id': 'GENDER', 'values': [{'id': '339665', 'name': 'Mujer'}]}],
+                'rows': [{'id': '664737:1', 'attributes': [
+                    {'id': 'SIZE', 'name': 'Talla de la etiqueta', 'values': [{'name': 'S'}]},
+                    {'id': 'FILTRABLE_SIZE', 'name': 'Equivalencias', 'values': [{'id': '1', 'name': 'S'}]},
+                    {'id': 'CHEST_CIRCUMFERENCE_FROM', 'name': 'Contorno del pecho', 'values': [{'name': '94 cm'}]},
+                    {'id': 'HEIGHT_FROM', 'name': 'Altura de la persona', 'values': [{'name': '159 cm'}]}]}]}
+        creada = {}
+
+        def ml(path, data=None, method=None):
+            if 'domain_discovery' in path:
+                return [{'category_id': 'MLC1', 'domain_id': 'MLC-DRESSES'}]
+            if '/technical_specs' in path:
+                return {'nada': 1}                                   # ML no informa columnas
+            if path.startswith('/catalog/charts/search'):
+                return {'charts': [{'id': '664737', 'names': {'MLC': 'talla'}, 'type': 'SPECIFIC'}]}
+            if path == '/catalog/charts/664737':
+                return guia
+            if path == '/catalog/charts':
+                creada.update(data); return {'id': '777'}
+            return {}
+        with patch('tienda.propio.web.mercadolibre._genero', return_value=(('339665', 'Mujer'), [])), \
+             patch('tienda.propio.publicar_ml._ml', side_effect=ml):
+            html = self.client.get(f'/admin/stock-propio/mercado-libre/guia/{pid}?categoria=MLC1&q=Vestido&genero=339665&tipo=BODY_MEASURE').get_data(as_text=True)
+            self.assertIn('Columnas copiadas de tu guía «talla»', html)
+            self.assertIn('Contorno del pecho', html); self.assertIn('Altura de la persona', html)
+            self.assertIn('name="c_0_SIZE" value="M"', html); self.assertNotIn('value="94"', html)  # medidas vacías: son de otro modelo
+            self.post(f'mercado-libre/guia/{pid}', categoria='MLC1', q='Vestido', genero='339665', tipo='BODY_MEASURE', nombre='Guía vestido rojo',
+                      c_0_SIZE='M', c_0_FILTRABLE_SIZE='M', c_0_CHEST_CIRCUMFERENCE_FROM='98', c_0_HEIGHT_FROM='160')
+        self.assertEqual(creada['rows'][0]['attributes'], [
+            {'id': 'SIZE', 'values': [{'name': 'M'}]}, {'id': 'FILTRABLE_SIZE', 'values': [{'name': 'M'}]},
+            {'id': 'CHEST_CIRCUMFERENCE_FROM', 'values': [{'name': '98 cm'}]}, {'id': 'HEIGHT_FROM', 'values': [{'name': '160 cm'}]}])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -170,6 +170,19 @@ def guia(pid):
         elif genero:
             dom = request.values.get("dominio") or publicar_ml.dominio(cid, titulo)
             ctx.update(dominio=dom, ficha=publicar_ml.ficha_guia(dom, genero, tipo))
+            if len(ctx["ficha"]["columnas"]) <= 1:
+                # ML no dijo qué medidas lleva: se copian las columnas de una guía tuya del mismo tipo y género
+                try:
+                    propia = next(iter(publicar_ml.buscar_guias(cid, titulo, genero[0])), None)
+                except ValueError:
+                    propia = None
+                if propia:
+                    ficha, _, datos = publicar_ml.plantilla(propia[0])
+                    if datos["tipo"] == tipo or len(ficha["columnas"]) > 1:
+                        ficha["generales_listos"] = datos["generales"]
+                        ctx.update(ficha=ficha, tipo=datos["tipo"], dominio=datos["dominio"] or dom,
+                                   iniciales={f"c_0_{ficha['principal']}": p["talla"] or ""}, copia_de=propia[1])
+                        dom = ctx["dominio"]
         if ctx["ficha"]:
             columnas, n = ctx["ficha"]["columnas"], ctx["n_filas"]
             accion = request.form.get("hacer", "crear")
