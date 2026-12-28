@@ -34,6 +34,7 @@
     </fieldset>
     <fieldset class="caja">
       <legend>Datos que pide Mercado Libre</legend>
+      <p class="suave">Los marcados con * son obligatorios.</p>
       {% macro campo_attr(a) %}
         <label class="campo"><span>{{ a.nombre }}{{ ' *' if a.obligatorio }}</span>
         {% if a.valores %}
@@ -47,9 +48,22 @@
       {% set extra = attrs|rejectattr('principal')|list %}
       {% if extra %}
       <details class="mas-datos" {{ 'open' if f.abrir_extra }}>
-        <summary>Más datos del producto ({{ extra|length }}) · recomendados si ML dice que el aviso es muy genérico</summary>
+        <summary>Más datos del producto ({{ extra|length }}) · opcionales: llénalos solo si ML dice que el aviso es muy genérico</summary>
         {% for a in extra %}{{ campo_attr(a) }}{% endfor %}
       </details>
+      {% endif %}
+      {% if pide_guia %}
+      <h3>Guía de talles *</h3>
+      <p class="suave">Mercado Libre exige una guía de talles para ropa. Créala una vez en Mercado Libre (Publicaciones → Guías de talles) y escribe aquí su número.</p>
+      <div class="fila">
+        <label class="campo"><span>N° de guía</span><input name="guia" value="{{ guia }}" inputmode="numeric" placeholder="ej. 664737"></label>
+        <button class="sec" name="accion" value="guia" formnovalidate>Cargar tallas</button>
+      </div>
+      {% if filas %}
+        <label class="campo"><span>Talla de esta prenda *</span><select name="guia_fila"><option value="">—</option>
+          {% for fid, texto in filas %}<option value="{{ fid }}" {{ 'selected' if f.guia_fila == fid or (not f.guia_fila and texto.split(' · ')[0]|lower == (f.attr_SIZE or '')|lower) }}>{{ texto }}</option>{% endfor %}
+        </select></label>
+      {% endif %}
       {% endif %}
       <h3>Medidas del paquete</h3>
       <div class="fila">

@@ -244,5 +244,49 @@ class InventarioPropioTest(unittest.TestCase):
             self.assertEqual(c.execute("SELECT codigo_ml, peso_g FROM productos WHERE id=?", (pid,)).fetchone(), ('MLC999000111', 800))
 
 
+    def test_publicar_ropa_con_guia_de_talles(self):
+        from unittest.mock import patch
+        from tienda.propio import publicar_ml
+        publicar_ml._CACHE.clear()
+        self.admin(); self.preparar_ml()
+        pid = self.producto('VE0001', '', stock=2, talla='M')
+        from PIL import Image
+        fotos = Path(self.temp.name) / 'inventario_fotos'; fotos.mkdir(exist_ok=True)
+        Image.new('RGB', (600, 600), 'blue').save(fotos / 've.jpg')
+        with sqlite3.connect(self.db) as c:
+            c.execute("UPDATE productos SET foto='fotos/ve.jpg' WHERE id=?", (pid,))
+        enviado = {}
+
+        def ml(path, data=None, method=None):
+            if path.endswith('/attributes'):
+                return [{'id': 'BRAND', 'name': 'Marca', 'tags': {'required': True}},
+                        {'id': 'SIZE', 'name': 'Talla', 'tags': {'required': True}},
+                        {'id': 'SIZE_GRID_ID', 'name': 'ID de la guía de talles', 'tags': {'required': True}}]
+            if path == '/catalog/charts/664737':
+                return {'id': '664737', 'main_attribute_id': 'SIZE', 'rows': [
+                    {'id': '664737:1', 'attributes': [{'id': 'SIZE', 'values': [{'name': 'S'}]}]},
+                    {'id': '664737:2', 'attributes': [{'id': 'SIZE', 'values': [{'name': 'M'}]}]}]}
+            if path.startswith('/categories/'):
+                return {'path_from_root': [{'name': 'Vestuario'}, {'name': 'Vestidos'}]}
+            if path == '/items':
+                enviado.update(data); return {'id': 'MLC777', 'permalink': ''}
+            return {}
+        datos = dict(categoria='MLC1', titulo='Vestido Fiesta Azul Mujer', precio='24990', cantidad='2', tipo='gold_special',
+                     alto_cm='5', ancho_cm='30', largo_cm='40', peso_g='300', attr_BRAND='Genérica', attr_SIZE='M', guia='664737')
+        with patch('tienda.propio.publicar_ml._ml', side_effect=ml), \
+             patch('tienda.propio.publicar_ml.upload_photo', return_value='F1'), \
+             patch('tienda.propio.publicar_ml._token', return_value='t'), \
+             patch.dict(self.app.extensions['mercadolibre'], {'import_item': lambda i: None}):
+            self.post(f'mercado-libre/publicar/{pid}', accion='guia', **datos)           # cargar tallas
+            html = self.client.get(f'/admin/stock-propio/mercado-libre/publicar/{pid}?categoria=MLC1').get_data(as_text=True)
+            self.assertIn('Guía de talles', html)
+            self.assertIn('<option value="664737:2" selected>M</option>', html)          # elige sola la talla del producto
+            self.post(f'mercado-libre/publicar/{pid}', accion='publicar', guia_fila='664737:2', **datos)
+        self.assertIn({'id': 'SIZE_GRID_ID', 'value_name': '664737'}, enviado['attributes'])
+        self.assertIn({'id': 'SIZE_GRID_ROW_ID', 'value_name': '664737:2'}, enviado['attributes'])
+        with sqlite3.connect(self.db) as c:  # la guía queda recordada para esa categoría
+            self.assertEqual(c.execute("SELECT valor FROM ajustes WHERE clave='guia_MLC1'").fetchone()[0], '664737')
+
+
 if __name__ == '__main__':
     unittest.main()

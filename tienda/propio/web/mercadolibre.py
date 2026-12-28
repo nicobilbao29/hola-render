@@ -38,7 +38,7 @@ def enviar():
 from flask import current_app, session  # noqa: E402
 
 from tienda.propio import publicar_ml  # noqa: E402
-from tienda.propio.repo import productos  # noqa: E402
+from tienda.propio.repo import ajustes, productos  # noqa: E402
 from tienda.propio.repo.productos import guardar as guardar_producto  # noqa: E402
 
 SEP = ";"
@@ -63,6 +63,11 @@ def publicar(pid):
             raise publicar_ml.PublicarError("Primero conecta tu cuenta de Mercado Libre en el panel de la tienda")
         if cat:
             ctx.update(cat={"id": cat, "nombre": publicar_ml.nombre_categoria(cat)}, attrs=publicar_ml.atributos(cat))
+            if publicar_ml.pide_guia(cat):  # ropa: ML exige guía de talles
+                guia = f.get("guia") or ajustes.obtener().get("guia_" + cat, "")
+                ctx.update(pide_guia=True, guia=guia, filas=[])
+                if guia:
+                    ctx["filas"] = publicar_ml.filas_guia(guia)
         else:
             ctx["sugerencias"] = publicar_ml.sugerir_categorias(titulo)
     except ValueError as ex:
@@ -79,12 +84,17 @@ def publicar_enviar(pid):
     f = request.form
     abrir = False
     try:
+        if f.get("accion") == "guia":  # solo cargar las tallas de la guía escrita
+            session["form_pub"] = {k: v[:500] for k, v in f.to_dict().items() if v}
+            return redirect(url_for(".publicar", pid=pid, categoria=f.get("categoria", "")))
         aviso = publicar_ml.armar(p, f, publicar_ml.atributos(f["categoria"]))
         if f.get("accion") == "validar":
             publicar_ml.validar(aviso, _fotos(p))
             flash("Mercado Libre revisó el aviso y está OK. Ya puedes publicarlo.", "ok")
         else:
             item = publicar_ml.publicar(aviso, _fotos(p), f.get("descripcion", ""))
+            if f.get("guia"):
+                ajustes.guardar({"guia_" + f["categoria"]: f["guia"].strip()})  # la próxima vez ya viene puesta
             medidas = {c: publicar_ml.medida(f.get(c) or p.get(c)) for _, c, _ in publicar_ml.PAQUETE}  # quedan en la ficha
             medidas["peso_g"] = round(medidas["peso_g"])
             guardar_producto({**p, **medidas, "codigo_ml": item["id"]}, pid)

@@ -5,6 +5,7 @@ Pasos: sugerir categoría -> pedir sus atributos obligatorios -> validar (sin pu
 import io
 import json
 import math
+import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, build_opener
@@ -20,7 +21,8 @@ TIPOS = [('gold_special', 'Clásica'), ('gold_pro', 'Premium')]
 # Medidas del paquete: salen de la ficha del producto (alto/ancho/largo en cm, peso en g).
 PAQUETE = [('SELLER_PACKAGE_HEIGHT', 'alto_cm', 'cm'), ('SELLER_PACKAGE_WIDTH', 'ancho_cm', 'cm'),
            ('SELLER_PACKAGE_LENGTH', 'largo_cm', 'cm'), ('SELLER_PACKAGE_WEIGHT', 'peso_g', 'g')]
-PROPIOS = {'ITEM_CONDITION', 'SELLER_SKU'} | {a for a, _, _ in PAQUETE}  # los llena la app
+GUIA = {'SIZE_GRID_ID', 'SIZE_GRID_ROW_ID'}  # guía de talles: ropa
+PROPIOS = {'ITEM_CONDITION', 'SELLER_SKU'} | {a for a, _, _ in PAQUETE} | GUIA  # los llena la app
 SIEMPRE = {'BRAND', 'MODEL', 'GTIN', 'EMPTY_GTIN_REASON'}  # se muestran aunque no sean obligatorios
 
 
@@ -64,19 +66,51 @@ def nombre_categoria(cid):
     return ' › '.join(p['name'] for p in c.get('path_from_root') or []) or c.get('name', cid)
 
 
+_CACHE = {}
+
+
+def _atributos_ml(cid):
+    """Atributos de la categoría según ML (se guardan 10 minutos: el formulario los pide varias veces)."""
+    hit = _CACHE.get(cid)
+    if not hit or hit[0] < time.time() - 600:
+        hit = _CACHE[cid] = (time.time(), _ml('/categories/' + quote(cid) + '/attributes'))
+    return hit[1]
+
+
+def pide_guia(cid):
+    return any(a.get('id') == 'SIZE_GRID_ID' for a in _atributos_ml(cid))
+
+
+def filas_guia(gid):
+    """Tallas de una guía de talles: [(id_fila, 'S · 36'), ...]."""
+    if not str(gid).isdigit():
+        raise PublicarError('El N° de guía de talles son solo números (ej. 664737)')
+    g = _ml('/catalog/charts/' + str(gid))
+    principal = g.get('main_attribute_id') or 'SIZE'
+    filas = []
+    for r in g.get('rows') or []:
+        valores = {a.get('id'): ', '.join(v.get('name', '') for v in a.get('values') or []) for a in r.get('attributes') or []}
+        nombre = valores.get(principal) or valores.get('SIZE') or r.get('id')
+        extra = next((v for k, v in valores.items() if 'FILTRABLE' in str(k) and v and v != nombre), '')
+        filas.append((str(r.get('id')), f'{nombre} · {extra}' if extra else str(nombre)))
+    if not filas:
+        raise PublicarError(f'La guía {gid} no tiene tallas o no es tuya')
+    return filas
+
+
 def atributos(cid):
     """Todos los atributos que el vendedor puede llenar en la categoría.
 
-    'obligatorio': ML los exige (también los new_required, que pide al crear). 'principal': los que ML usa para
-    entender qué es el producto (personaje, género, edad...); si faltan, puede rechazar el aviso por "genérico".
+    'obligatorio': ML los exige (también los new_required, que pide al crear). 'principal': se muestran arriba
+    (obligatorios, condicionales y marca/modelo/GTIN). Los demás son opcionales y van plegados en «Más datos».
     """
     salida = []
-    for a in _ml('/categories/' + quote(cid) + '/attributes'):
+    for a in _atributos_ml(cid):
         tags = a.get('tags') or {}
         if a.get('id') in PROPIOS or tags.get('read_only') or tags.get('hidden') or tags.get('fixed'):
             continue
         obligatorio = bool(tags.get('required') or tags.get('catalog_required') or tags.get('new_required'))
-        principal = obligatorio or bool(tags.get('conditional_required')) or a.get('id') in SIEMPRE or a.get('relevance') == 1
+        principal = obligatorio or bool(tags.get('conditional_required')) or a.get('id') in SIEMPRE  # el resto va a «Más datos»
         salida.append({'id': a['id'], 'nombre': a.get('name', a['id']), 'obligatorio': obligatorio, 'principal': principal,
                        'valores': [(v['id'], v['name']) for v in a.get('values') or [] if v.get('id')][:300],
                        'ayuda': (a.get('hint') or a.get('tooltip') or '')[:160],
@@ -123,6 +157,10 @@ def armar(p, f, cats):
         vid = {n.lower(): i for i, n in a['valores']}.get(v.lower()) or (v if v in dict(a['valores']) else None)
         attrs.append({'id': a['id'], 'value_id': vid} if vid else {'id': a['id'], 'value_name': v})
     # Modelo "User Products" de ML: se manda family_name (nombre genérico) y ML arma el título solo.
+    if f.get('guia'):
+        if not f.get('guia_fila'):
+            raise PublicarError('Elige la talla de la guía de talles')
+        attrs += [{'id': 'SIZE_GRID_ID', 'value_name': f['guia'].strip()}, {'id': 'SIZE_GRID_ROW_ID', 'value_name': f['guia_fila']}]
     return {'family_name': f['titulo'].strip()[:60], 'category_id': f['categoria'], 'price': precio, 'currency_id': 'CLP',
             'available_quantity': cantidad, 'buying_mode': 'buy_it_now', 'condition': 'new',
             'listing_type_id': f.get('tipo') if f.get('tipo') in dict(TIPOS) else 'gold_special', 'attributes': attrs}
