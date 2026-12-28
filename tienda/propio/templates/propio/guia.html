@@ -37,7 +37,9 @@
     <p class="aviso error">Mercado Libre no informó qué medidas lleva esta guía, así que por ahora solo puedes poner la talla.
       Prueba con <a href="{{ url_for('propio.mercadolibre.guia', pid=p.id, categoria=cid, q=titulo, genero=genero[0], tipo=(CUERPO if tipo == PRENDA else PRENDA)) }}">medidas {{ 'del cuerpo' if tipo == PRENDA else 'de la prenda' }}</a>,
       o copia el detalle de abajo y mándaselo a quien te ayuda con la app.</p>
-    <details><summary>Detalle técnico de Mercado Libre</summary><pre style="white-space:pre-wrap;font-size:12px">{{ ficha.crudo }}</pre></details>
+    <div class="caja"><div class="barra"><b>Detalle técnico de Mercado Libre</b><span class="relleno"></span>
+      <button type="button" class="sec mini" onclick="navigator.clipboard.writeText(document.getElementById('crudo').textContent); this.textContent='¡Copiado! Pégalo en el chat'">Copiar detalle</button></div>
+      <pre id="crudo" style="white-space:pre-wrap;font-size:12px;max-height:200px;overflow:auto">{{ ficha.crudo }}</pre></div>
     {% endif %}
     <p class="suave">Medidas de {{ 'la prenda' if tipo == PRENDA else 'el cuerpo' }} ·
       <a href="{{ url_for('propio.mercadolibre.guia', pid=p.id, categoria=cid, q=titulo, genero=genero[0], tipo=(CUERPO if tipo == PRENDA else PRENDA)) }}">cambiar a medidas {{ 'del cuerpo' if tipo == PRENDA else 'de la prenda' }}</a></p>

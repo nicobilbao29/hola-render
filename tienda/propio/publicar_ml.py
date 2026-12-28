@@ -50,10 +50,29 @@ def _ml(path, data=None, method=None):
             err = json.loads(e.read(200_000))
         except (ValueError, OSError):
             err = {}
-        causas = [c.get('message') for c in err.get('cause') or [] if isinstance(c, dict) and c.get('message')]
-        raise PublicarError('\n'.join(causas) or err.get('message') or f'Mercado Libre respondió HTTP {e.code}') from None
+        raise PublicarError(_mensajes(err) or f'Mercado Libre respondió HTTP {e.code}') from None
     except (URLError, OSError, TimeoutError, ValueError):
         raise PublicarError('No se pudo conectar con Mercado Libre. Reintenta en unos minutos.') from None
+
+
+def _mensajes(err):
+    """Todos los motivos que da ML, estén donde estén (cause, causes, errors...), sin repetir el mensaje general."""
+    vistos = []
+
+    def recorrer(x):
+        if isinstance(x, dict):
+            m = x.get('message')
+            if isinstance(m, str) and m and m not in vistos:
+                vistos.append(m)
+            for k, v in x.items():
+                if k != 'message':
+                    recorrer(v)
+        elif isinstance(x, list):
+            for v in x:
+                recorrer(v)
+    recorrer(err)
+    detalle = vistos[1:] if len(vistos) > 1 else vistos  # el primero suele ser "Chart validation errors found"
+    return '\n'.join(detalle[:8])
 
 
 def sugerir_categorias(titulo):
