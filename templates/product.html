@@ -30,7 +30,7 @@
   <p class="eyebrow">{{ product.categoria }} · CAT-{{ '%04d'|format(product.id) }}</p>
   <h1>{{ product.nombre }}</h1>
   <div class="detail-price">{{ product.precio|clp }} <span>CLP</span></div>
-  <p class="availability {{ 'soldout' if not product.stock }}">{% if not product.stock %}Agotado por el momento{% elif product.stock <= 3 %}¡Últimas {{ product.stock }} unidades!{% else %}Disponible{% endif %}</p>
+  <p class="availability {{ 'soldout' if not product.stock }}">{% if not product.stock %}Agotado por el momento{% elif product.stock == 1 %}¡Última unidad!{% elif product.stock <= 3 %}¡Últimas {{ product.stock }} unidades!{% else %}Disponible{% endif %}</p>
   <div class="detail-actions" id="comprar">
     {% set can_cart = (wa or payments_enabled) and product.stock and product.precio>0 %}
     {% if can_cart %}<div class="cart-add-row"><label class="qty-field"><span class="sr-only">Cantidad</span><input type="number" min="1" max="{{ product.stock }}" value="1" data-cart-qty inputmode="numeric"></label>{{ cart_button(product, photos[0].archivo if photos else None) }}</div>{% endif %}

@@ -93,3 +93,18 @@ class CategoriesMLTest(unittest.TestCase):
         self.assertEqual(self.category(),'Mis chales')
         with sqlite3.connect(self.data/'practica.db') as c:
             self.assertEqual(c.execute('SELECT manual FROM catalogo_ml_clasificacion').fetchone()[0],1)
+
+
+class CategoriasComoMLTest(CategoriesMLTest):
+    def test_la_categoria_es_la_de_mercado_libre(self):
+        from tienda.categorias_ml import etiqueta_ml
+        from tienda.mercadolibre import MeliError
+        self.assertEqual(etiqueta_ml('Ropa y Accesorios > Ropa de Mujer > Blusas'), 'Blusas')
+        self.assertEqual(etiqueta_ml('Juegos y Juguetes > Juegos de Mesa > Otros'), 'Juegos de Mesa')
+        self.setup_meli(); prepare = self.app.extensions['clasificacion']['prepare']
+        ruta = {'id': 'MLC2', 'path_from_root': [{'name': 'Ropa'}, {'name': 'Vestidos'}]}
+        with patch('tienda.categorias_ml.api_request', return_value=ruta):
+            # el título diría "Chales de fiesta", pero manda la categoría de ML
+            self.assertEqual(prepare({'title': 'Chal de fiesta', 'category_id': 'MLC2'}, 't')['label'], 'Vestidos')
+        with patch('tienda.categorias_ml.api_request', side_effect=MeliError('sin conexión')):
+            self.assertEqual(prepare({'title': 'Chal de fiesta', 'category_id': 'MLC9'}, 't')['label'], 'Chales de fiesta')

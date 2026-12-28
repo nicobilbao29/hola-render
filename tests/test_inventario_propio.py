@@ -206,6 +206,8 @@ class InventarioPropioTest(unittest.TestCase):
                 return [{'id': 'BRAND', 'name': 'Marca', 'tags': {'required': True}, 'values': [{'id': '9', 'name': 'Abba Games'}]},
                         {'id': 'GENDER', 'name': 'Género', 'tags': {'required': True}, 'values': [{'id': '7', 'name': 'Unisex'}]},
                         {'id': 'MODEL', 'name': 'Modelo', 'tags': {}},
+                        {'id': 'CHARACTER', 'name': 'Personaje', 'tags': {'new_required': True}},
+                        {'id': 'MATERIAL', 'name': 'Material', 'tags': {}},
                         {'id': 'ITEM_CONDITION', 'name': 'Condición', 'tags': {'required': True}},
                         {'id': 'AGE', 'name': 'Edad', 'tags': {'read_only': True}}]
             if path.startswith('/categories/'):
@@ -222,6 +224,8 @@ class InventarioPropioTest(unittest.TestCase):
             self.assertIn('MLC1161', html)
             html = self.client.get(f'/admin/stock-propio/mercado-libre/publicar/{pid}?categoria=MLC1161').get_data(as_text=True)
             self.assertIn('Marca *', html); self.assertNotIn('Condición', html)
+            self.assertIn('Personaje *', html)                      # new_required también es obligatorio
+            self.assertIn('Más datos del producto (1)', html)       # Material queda en los opcionales
             datos = dict(categoria='MLC1161', titulo='Juego de mesa Ludo', precio='9990', cantidad='3', tipo='gold_special',
                          descripcion='Ludo clásico', alto_cm='5', ancho_cm='30', largo_cm='30,5', peso_g='800', attr_BRAND='Genérica', attr_GENDER='unisex', attr_MODEL='')
             self.post(f'mercado-libre/publicar/{pid}', accion='validar', **datos)

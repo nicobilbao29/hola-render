@@ -92,30 +92,44 @@ def classify(title,path=''):
     return hoja[:60] if hoja else 'Por clasificar'
 
 
+GENERICAS={'otros','otras','otro','otra','otros tipos'}
+
+
+def etiqueta_ml(ruta):
+    """La categoría de Mercado Libre: su último nivel ("Ropa > Blusas" -> "Blusas"); si es "Otros", el anterior."""
+    partes=[p.strip() for p in str(ruta or '').split('>') if p.strip()]
+    while len(partes)>1 and normalize(partes[-1]) in GENERICAS:partes.pop()
+    return partes[-1][:60] if partes else ''
+
+
 def install(app,db,private):
     ml=app.extensions['mercadolibre']
     with db() as c:c.executescript(SCHEMA)
     with ml['state_db']() as c:c.execute('CREATE TABLE IF NOT EXISTS categorias_cache(id TEXT PRIMARY KEY,ruta TEXT NOT NULL,actualizado REAL NOT NULL)')
 
+    def ruta_de(category_id,token):
+        """Ruta de la categoría en ML ("Ropa > Blusas"), guardada 7 días para no repetir llamadas."""
+        if not re.fullmatch(r'MLC[0-9]{1,20}',category_id or ''):return ''
+        with ml['state_db']() as c:cached=c.execute('SELECT * FROM categorias_cache WHERE id=?',(category_id,)).fetchone()
+        if cached and cached['actualizado']>time.time()-7*86400:return cached['ruta']
+        try:
+            value=api_request('/categories/'+category_id,token)
+        except (MeliError,sqlite3.Error,TimeoutError):
+            return cached['ruta'] if cached else ''  # sin conexión: se usa la última conocida o el título
+        if value.get('id')!=category_id:return ''
+        names=[r.get('name','') for r in value.get('path_from_root',[]) if isinstance(r,dict)]
+        ruta=(' > '.join(n for n in names if isinstance(n,str)) or str(value.get('name','')))[:1000]
+        with ml['state_db']() as c:c.execute('INSERT OR REPLACE INTO categorias_cache VALUES (?,?,?)',(category_id,ruta,time.time()))
+        return ruta
+
     def prepare(item,token):
-        title=str(item.get('title',''));category_id=str(item.get('category_id',''))
+        # Las categorías del catálogo son las mismas de Mercado Libre; el título solo sirve si ML no responde.
+        category_id=str(item.get('category_id',''))
         if not re.fullmatch(r'MLC[0-9]{1,20}',category_id):category_id=''
-        ruta='';origin='titulo';label=classify(title)
-        # Los títulos específicos no requieren otra llamada a la API.
-        if category_id and label=='Por clasificar':
-            with ml['state_db']() as c:cached=c.execute('SELECT * FROM categorias_cache WHERE id=?',(category_id,)).fetchone()
-            if cached and cached['actualizado']>time.time()-7*86400:ruta=cached['ruta']
-            else:
-                try:
-                    value=api_request('/categories/'+category_id,token)
-                    if value.get('id')==category_id:
-                        names=[r.get('name','') for r in value.get('path_from_root',[]) if isinstance(r,dict)]
-                        ruta=' > '.join(n for n in names if isinstance(n,str))[:1000]
-                        if not ruta:ruta=str(value.get('name',''))[:1000]
-                        with ml['state_db']() as c:c.execute('INSERT OR REPLACE INTO categorias_cache VALUES (?,?,?)',(category_id,ruta,time.time()))
-                except (MeliError,sqlite3.Error,TimeoutError):
-                    ruta='' # Una categoría inaccesible no impide importar el producto.
-            label=classify(title,ruta);origin='mercadolibre' if label!='Por clasificar' else 'pendiente'
+        ruta=ruta_de(category_id,token) if category_id else ''
+        label=etiqueta_ml(ruta)
+        origin='mercadolibre' if label else 'titulo'
+        if not label:label=classify(str(item.get('title','')))
         if label=='Por clasificar':origin='pendiente'
         return {'label':label,'categoria_ml':category_id,'ruta_ml':ruta,'origen':origin}
 
@@ -150,11 +164,21 @@ def install(app,db,private):
         rows=c.execute('''SELECT i.item_id,i.seller_id,p.id,p.nombre,p.categoria_id,c.nombre actual,COALESCE(a.ruta_ml,'') ruta_ml,COALESCE(a.categoria_ml,'') categoria_ml
           FROM catalogo_ml_items i JOIN catalogo_productos p ON p.id=i.producto_id JOIN catalogo_categorias c ON c.id=p.categoria_id
           LEFT JOIN catalogo_ml_clasificacion a ON a.item_id=i.item_id WHERE i.seller_id=? ORDER BY p.id''',(ml['get']('seller'),)).fetchall()
-        result=[];manual=0
+        result=[];manual=0;token=None;consultas=40  # máximo de categorías nuevas a preguntar a ML por carga
         for r in rows:
             if not eligible(c,r['item_id'],r['actual'],r['categoria_id']):manual+=1;continue
-            label=classify(r['nombre'],r['ruta_ml'])
-            result.append({**dict(r),'label':label,'origen':'titulo' if classify(r['nombre'])!='Por clasificar' else ('mercadolibre' if label!='Por clasificar' else 'pendiente')})
+            ruta=r['ruta_ml']
+            if not ruta and r['categoria_ml']:
+                with ml['state_db']() as cc:en_cache=cc.execute('SELECT 1 FROM categorias_cache WHERE id=?',(r['categoria_ml'],)).fetchone()
+                if en_cache or consultas>0:
+                    consultas-=0 if en_cache else 1
+                    try:token=token or ml['access_token']()
+                    except MeliError:token=''
+                    ruta=ruta_de(r['categoria_ml'],token) if token else ''
+            label=etiqueta_ml(ruta)
+            origen='mercadolibre' if label else 'titulo'
+            if not label:label=classify(r['nombre'])
+            result.append({**dict(r),'ruta_ml':ruta,'label':label,'origen':origen if label!='Por clasificar' else 'pendiente'})
         return result,manual
 
     bp=Blueprint('clasificacion',__name__)
@@ -170,7 +194,8 @@ def install(app,db,private):
             flash(f'Clasificación terminada: {changed} productos cambiaron de categoría. Se conservaron {manual} categorías manuales. Revisa los productos Por clasificar.','success')
             return redirect(url_for('clasificacion.automatic'))
         counts=Counter(r['label'] for r in plans)
-        return render_template('clasificacion.html',plans=plans[:100],total=len(plans),counts=sorted(counts.items()),manual=manual)
+        esperando=sum(1 for r in plans if r['categoria_ml'] and not r['ruta_ml'])
+        return render_template('clasificacion.html',plans=plans[:100],total=len(plans),counts=sorted(counts.items()),manual=manual,esperando=esperando)
 
     app.register_blueprint(bp)
     app.extensions['clasificacion']={'prepare':prepare,'apply':apply,'mark_manual':mark_manual}

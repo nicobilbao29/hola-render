@@ -168,3 +168,4 @@ dialog video { display: block; width: min(640px, 90vw); border-radius: 8px; marg
 .pendientes { border-color: #fde68a; background: #fffbeb; }
 .pendientes h2 { color: var(--ambar); }
 textarea { border: 1px solid var(--borde-f); border-radius: 8px; padding: 8px 10px; font: inherit; resize: vertical; width: 100%; }
+.mas-datos { margin: 8px 0 14px; } .mas-datos summary { cursor: pointer; font-weight: 600; color: var(--primario); padding: 6px 0; }

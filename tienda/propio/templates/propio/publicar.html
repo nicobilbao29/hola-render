@@ -34,7 +34,7 @@
     </fieldset>
     <fieldset class="caja">
       <legend>Datos que pide Mercado Libre</legend>
-      {% for a in attrs %}
+      {% macro campo_attr(a) %}
         <label class="campo"><span>{{ a.nombre }}{{ ' *' if a.obligatorio }}</span>
         {% if a.valores %}
           <input name="attr_{{ a.id }}" list="l_{{ a.id }}" value="{{ f['attr_' ~ a.id] }}" placeholder="Elige de la lista o escribe">
@@ -42,7 +42,15 @@
         {% else %}
           <input name="attr_{{ a.id }}" value="{{ f['attr_' ~ a.id] }}" placeholder="{{ a.ayuda or (a.unidad and 'ej. 10 ' ~ a.unidad) }}">
         {% endif %}</label>
-      {% endfor %}
+      {% endmacro %}
+      {% for a in attrs if a.principal %}{{ campo_attr(a) }}{% endfor %}
+      {% set extra = attrs|rejectattr('principal')|list %}
+      {% if extra %}
+      <details class="mas-datos" {{ 'open' if f.abrir_extra }}>
+        <summary>Más datos del producto ({{ extra|length }}) · recomendados si ML dice que el aviso es muy genérico</summary>
+        {% for a in extra %}{{ campo_attr(a) }}{% endfor %}
+      </details>
+      {% endif %}
       <h3>Medidas del paquete</h3>
       <div class="fila">
         {% for campo, texto in [('alto_cm', 'Alto (cm)'), ('ancho_cm', 'Ancho (cm)'), ('largo_cm', 'Largo (cm)'), ('peso_g', 'Peso (g)')] %}

@@ -77,6 +77,7 @@ def publicar(pid):
 def publicar_enviar(pid):
     p = productos.obtener(pid)
     f = request.form
+    abrir = False
     try:
         aviso = publicar_ml.armar(p, f, publicar_ml.atributos(f["categoria"]))
         if f.get("accion") == "validar":
@@ -98,10 +99,15 @@ def publicar_enviar(pid):
             return redirect(url_for("propio.productos.index", id=pid))
     except ValueError as ex:
         flash("Mercado Libre no lo aceptó:\n" + str(ex), "error")
+        if "caracter" in str(ex).lower():  # aviso "genérico": abre los datos extra para completarlos
+            flash("Completa más datos en «Más datos del producto» (personaje, género, edad, modelo...).", "error")
+            abrir = True
     except OSError as ex:
         flash(f"No pude leer la foto del producto ({ex}). Vuelve a subirla en Productos.", "error")
     except Exception as ex:
         current_app.logger.exception("Error al publicar en ML")
         flash(f"Error inesperado ({type(ex).__name__}): {ex}", "error")
-    session["form_pub"] = {k: v[:500] for k, v in f.to_dict().items()}  # la sesión vive en una cookie
+    session["form_pub"] = {k: v[:500] for k, v in f.to_dict().items() if v}  # la sesión vive en una cookie
+    if abrir:
+        session["form_pub"]["abrir_extra"] = "1"
     return redirect(url_for(".publicar", pid=pid, categoria=f.get("categoria", "")))

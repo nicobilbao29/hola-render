@@ -198,20 +198,32 @@ def create_app(test_config=None):
         category = request.args.get('categoria', '', type=str)
         sort = request.args.get('orden', 'novedades')
         order = 'p.stock>0 DESC,' + {'menor': 'p.precio ASC,p.id DESC', 'mayor': 'p.precio DESC,p.id DESC', 'novedades': 'p.destacado DESC,p.id DESC'}.get(sort, 'p.destacado DESC,p.id DESC')
-        filtro, args = buscador.condicion(q)
-        with db() as conn:
-            products = conn.execute(f'''SELECT p.*, c.nombre categoria,
+        def buscar(texto, cat):
+            filtro, args = buscador.condicion(texto)
+            with db() as conn:
+                return conn.execute(f'''SELECT p.*, c.nombre categoria,
                 COALESCE((SELECT archivo FROM catalogo_fotos f WHERE f.producto_id=p.id ORDER BY orden,id LIMIT 1),(SELECT url FROM catalogo_ml_fotos f WHERE f.producto_id=p.id ORDER BY orden,id LIMIT 1)) foto,
                 ((SELECT COUNT(*) FROM catalogo_fotos f WHERE f.producto_id=p.id)+(SELECT COUNT(*) FROM catalogo_ml_fotos f WHERE f.producto_id=p.id)) fotos
                 FROM catalogo_productos p JOIN catalogo_categorias c ON c.id=p.categoria_id
                 WHERE p.activo=1 AND p.stock>0 AND {filtro}
-                AND (?='' OR CAST(p.categoria_id AS TEXT)=?) ORDER BY {order}''', (*args, category, category)).fetchall()
+                AND (?='' OR CAST(p.categoria_id AS TEXT)=?) ORDER BY {order}''', (*args, cat, cat)).fetchall()
+
+        products = buscar(q, category)
+        aviso = ''
+        if q and not products and category:  # no está en la categoría elegida: se busca en todo el catálogo
+            products, category, aviso = buscar(q, ''), '', 'No había en esa categoría; te mostramos todo el catálogo.'
+        if q and not products:  # palabra mal escrita: se busca la más parecida ("chla" -> "chal")
+            with db() as conn:
+                textos = [r[0] for r in conn.execute("SELECT p.nombre || ' ' || c.nombre FROM catalogo_productos p JOIN catalogo_categorias c ON c.id=p.categoria_id WHERE p.activo=1 AND p.stock>0")]
+            parecida = buscador.sugerir(q, textos)
+            if parecida:
+                products, aviso = buscar(parecida, ''), f'No encontramos «{q}». Te mostramos resultados para «{parecida}».'
         with db() as conn:
             covers = conn.execute('SELECT * FROM catalogo_portadas WHERE activo=1 ORDER BY orden,id').fetchall()
         slides = [{'src': url_for('photo', name=c['archivo']), 'titulo': c['titulo']} for c in covers]
         if not slides:
             slides = [{'src': url_for('static', filename='img/'+name+'.webp'), 'titulo': title} for name, title in [('chal','Detalles para una ocasión especial'),('blazer','Encaje que acompaña tu estilo'),('poncho','Un toque de color para destacar')]]
-        return render_template('catalog.html', slides=slides, products=products, categories=categories(public=True), query=q, category=category, sort=sort)
+        return render_template('catalog.html', slides=slides, products=products, categories=categories(public=True), query=q, category=category, sort=sort, aviso=aviso)
 
     @app.get('/catalogo/producto/<int:product_id>')
     def product(product_id):

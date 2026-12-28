@@ -65,19 +65,23 @@ def nombre_categoria(cid):
 
 
 def atributos(cid):
-    """Atributos a pedir: obligatorios de la categoría + marca/modelo/código universal."""
+    """Todos los atributos que el vendedor puede llenar en la categoría.
+
+    'obligatorio': ML los exige (también los new_required, que pide al crear). 'principal': los que ML usa para
+    entender qué es el producto (personaje, género, edad...); si faltan, puede rechazar el aviso por "genérico".
+    """
     salida = []
     for a in _ml('/categories/' + quote(cid) + '/attributes'):
         tags = a.get('tags') or {}
-        if a.get('id') in PROPIOS or tags.get('read_only') or tags.get('hidden'):
+        if a.get('id') in PROPIOS or tags.get('read_only') or tags.get('hidden') or tags.get('fixed'):
             continue
-        obligatorio = bool(tags.get('required') or tags.get('catalog_required'))
-        if obligatorio or tags.get('conditional_required') or a.get('id') in SIEMPRE:
-            salida.append({'id': a['id'], 'nombre': a.get('name', a['id']), 'obligatorio': obligatorio,
-                           'valores': [(v['id'], v['name']) for v in a.get('values') or [] if v.get('id')],
-                           'ayuda': (a.get('hint') or a.get('tooltip') or '')[:160],
-                           'unidad': a.get('default_unit') or ''})
-    return sorted(salida, key=lambda a: not a['obligatorio'])
+        obligatorio = bool(tags.get('required') or tags.get('catalog_required') or tags.get('new_required'))
+        principal = obligatorio or bool(tags.get('conditional_required')) or a.get('id') in SIEMPRE or a.get('relevance') == 1
+        salida.append({'id': a['id'], 'nombre': a.get('name', a['id']), 'obligatorio': obligatorio, 'principal': principal,
+                       'valores': [(v['id'], v['name']) for v in a.get('values') or [] if v.get('id')][:300],
+                       'ayuda': (a.get('hint') or a.get('tooltip') or '')[:160],
+                       'unidad': a.get('default_unit') or ''})
+    return sorted(salida, key=lambda a: (not a['obligatorio'], not a['principal']))[:60]
 
 
 def _foto_jpeg(ruta):
