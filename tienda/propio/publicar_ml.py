@@ -101,11 +101,25 @@ def pide_guia(cid):
     return any(a.get('id') == 'SIZE_GRID_ID' for a in _atributos_ml(cid))
 
 
+def resolver_guia(texto):
+    """Acepta el N° de la guía o el código MLC de una publicación que ya la usa."""
+    t = str(texto or '').strip().upper().replace('-', '')
+    if t.startswith('MLC'):
+        item = _ml(f'/items/{quote(t)}')
+        gid = next((a.get('value_name') or a.get('value_id') for a in item.get('attributes') or []
+                    if a.get('id') == 'SIZE_GRID_ID'), None)
+        if not gid:
+            raise PublicarError(f'La publicación {t} no tiene guía de talles')
+        return str(gid)
+    if not t.isdigit():
+        raise PublicarError('Escribe el N° de la guía o el código MLC de una publicación tuya que la use')
+    return t
+
+
 def filas_guia(gid):
     """Tallas de una guía de talles: [(id_fila, 'S · 36'), ...]."""
-    if not str(gid).isdigit():
-        raise PublicarError('El N° de guía de talles son solo números (ej. 664737)')
-    g = _ml('/catalog/charts/' + str(gid))
+    gid = resolver_guia(gid)
+    g = _ml('/catalog/charts/' + gid)
     principal = g.get('main_attribute_id') or 'SIZE'
     filas = []
     for r in g.get('rows') or []:
@@ -180,7 +194,7 @@ def armar(p, f, cats):
     if f.get('guia'):
         if not f.get('guia_fila'):
             raise PublicarError('Elige la talla de la guía de talles')
-        attrs += [{'id': 'SIZE_GRID_ID', 'value_name': f['guia'].strip()}, {'id': 'SIZE_GRID_ROW_ID', 'value_name': f['guia_fila']}]
+        attrs += [{'id': 'SIZE_GRID_ID', 'value_name': resolver_guia(f['guia'])}, {'id': 'SIZE_GRID_ROW_ID', 'value_name': f['guia_fila']}]
     return {'family_name': f['titulo'].strip()[:60], 'category_id': f['categoria'], 'price': precio, 'currency_id': 'CLP',
             'available_quantity': cantidad, 'buying_mode': 'buy_it_now', 'condition': 'new',
             'listing_type_id': f.get('tipo') if f.get('tipo') in dict(TIPOS) else 'gold_special', 'attributes': attrs}
@@ -331,9 +345,12 @@ def crear_guia(dom, genero, nombre, ficha, filas, marca, tipo=PRENDA):
         rows.append({'attributes': attrs})
     if not rows:
         raise PublicarError('Agrega al menos una talla')
-    generales = [{'id': 'GENDER', 'values': [{'id': genero[0], 'name': genero[1]}]}]
-    if 'BRAND' in ficha['generales'] and marca:
-        generales.append({'id': 'BRAND', 'values': [{'name': marca}]})
+    if ficha.get('generales_listos'):  # copiada de otra guía: mismos atributos generales
+        generales = ficha['generales_listos']
+    else:
+        generales = [{'id': 'GENDER', 'values': [{'id': genero[0], 'name': genero[1]}]}]
+        if 'BRAND' in ficha['generales'] and marca:
+            generales.append({'id': 'BRAND', 'values': [{'name': marca}]})
     g = _ml('/catalog/charts', {'names': {'MLC': nombre[:100]}, 'domain_id': dom, 'site_id': 'MLC',
                                 'measure_type': tipo, 'attributes': generales,
                                 'main_attribute': {'attributes': [{'site_id': 'MLC', 'id': ficha['principal']}]},
@@ -360,3 +377,38 @@ def recordar_guia(ajustes_dict, gid, nombre, cid):
     if not any(g.get('id') == gid for g in todas):
         todas.append({'id': gid, 'nombre': nombre[:80], 'cat': cid})
     return json.dumps(todas[-200:], ensure_ascii=False)
+
+
+def plantilla(texto):
+    """Usa una guía que ya existe (creada en ML) como base: mismas columnas, tipo de prenda y género.
+
+    Devuelve (ficha, valores_iniciales, datos) donde datos = domain_id, measure_type y atributos generales.
+    """
+    gid = resolver_guia(texto)
+    g = _ml('/catalog/charts/' + gid)
+    principal = g.get('main_attribute_id') or 'SIZE'
+    columnas, iniciales = {}, {}
+    for i, r in enumerate(g.get('rows') or []):
+        for a in r.get('attributes') or []:
+            vals = [v for v in a.get('values') or [] if isinstance(v, dict)]
+            c = columnas.setdefault(a['id'], {'id': a['id'], 'nombre': a.get('name') or a['id'], 'obligatorio': a['id'] == principal,
+                                              'valores': [], 'medida': False})
+            if vals:
+                nombre = str(vals[0].get('name', ''))
+                if re.fullmatch(r'[\d.,]+ ?cm', nombre):
+                    c['medida'] = True
+                    nombre = nombre.replace('cm', '').strip()
+                elif vals[0].get('id') and (vals[0]['id'], nombre) not in c['valores']:
+                    c['valores'].append((vals[0]['id'], nombre))
+                iniciales[f"c_{i}_{a['id']}"] = nombre
+    if principal not in columnas:
+        raise PublicarError(f'La guía {gid} no tiene tallas')
+    for c in columnas.values():
+        if c['medida']:
+            c['valores'] = []
+    orden = [columnas.pop(principal)] + list(columnas.values())
+    generales = [{'id': a['id'], 'values': [{k: v[k] for k in ('id', 'name') if v.get(k)} for v in a.get('values') or []]}
+                 for a in g.get('attributes') or [] if a.get('id')]
+    datos = {'dominio': g.get('domain_id', ''), 'tipo': g.get('measure_type') or CUERPO, 'generales': generales,
+             'filas': len(g.get('rows') or []), 'nombre': (g.get('names') or {}).get('MLC', '')}
+    return {'principal': principal, 'generales': [], 'columnas': orden[:14], 'crudo': ''}, iniciales, datos

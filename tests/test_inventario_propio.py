@@ -388,5 +388,72 @@ class InventarioPropioTest(unittest.TestCase):
         self.assertEqual(ids, ['SIZE', 'GARMENT_LENGTH'])
 
 
+    def test_crear_guia_copiando_una_existente_de_ml(self):
+        from unittest.mock import patch
+        self.admin(); self.preparar_ml()
+        pid = self.producto('VE0005', '', stock=1, talla='L')
+        fila = lambda n, t, e, pecho, cint: {'id': f'111:{n}', 'attributes': [
+            {'id': 'SIZE', 'name': 'Talla de la etiqueta', 'values': [{'name': t}]},
+            {'id': 'FILTRABLE_SIZE', 'name': 'Equivalencias', 'values': [{'id': f'9{n}', 'name': e}]},
+            {'id': 'CHEST_CIRCUMFERENCE_FROM', 'name': 'Contorno del pecho', 'values': [{'name': f'{pecho} cm'}]},
+            {'id': 'WAIST_CIRCUMFERENCE_FROM', 'name': 'Contorno de la cintura', 'values': [{'name': f'{cint} cm'}]}]}
+        guia = {'id': '111', 'domain_id': 'DRESSES', 'measure_type': 'BODY_MEASURE', 'main_attribute_id': 'SIZE',
+                'attributes': [{'id': 'GENDER', 'name': 'Género', 'values': [{'id': '339665', 'name': 'Mujer'}]}],
+                'rows': [fila(1, 'S', 'S', 94, 88), fila(2, 'L', 'L', 102, 94)]}
+        creada = {}
+
+        def ml(path, data=None, method=None):
+            if path == '/items/MLC555':
+                return {'attributes': [{'id': 'SIZE_GRID_ID', 'value_name': '111'}]}
+            if path == '/catalog/charts/111':
+                return guia
+            if path == '/catalog/charts':
+                creada.update(data); return {'id': '222'}
+            return {}
+        with patch('tienda.propio.publicar_ml._ml', side_effect=ml):
+            html = self.client.get(f'/admin/stock-propio/mercado-libre/guia/{pid}?categoria=MLC1&base=MLC555').get_data(as_text=True)
+            self.assertIn('Contorno del pecho', html); self.assertIn('name="c_1_CHEST_CIRCUMFERENCE_FROM" value="102"', html)
+            self.post(f'mercado-libre/guia/{pid}', categoria='MLC1', base='MLC555', nombre='Guía vestido nuevo',
+                      c_0_SIZE='L', c_0_FILTRABLE_SIZE='L', c_0_CHEST_CIRCUMFERENCE_FROM='100', c_0_WAIST_CIRCUMFERENCE_FROM='90')
+        self.assertEqual((creada['domain_id'], creada['measure_type']), ('DRESSES', 'BODY_MEASURE'))
+        self.assertEqual(creada['attributes'], [{'id': 'GENDER', 'values': [{'id': '339665', 'name': 'Mujer'}]}])
+        self.assertEqual(creada['rows'], [{'attributes': [
+            {'id': 'SIZE', 'values': [{'name': 'L'}]}, {'id': 'FILTRABLE_SIZE', 'values': [{'id': '92', 'name': 'L'}]},
+            {'id': 'CHEST_CIRCUMFERENCE_FROM', 'values': [{'name': '100 cm'}]}, {'id': 'WAIST_CIRCUMFERENCE_FROM', 'values': [{'name': '90 cm'}]}]}])
+
+
+    def test_si_ml_pide_guia_al_publicar_aparece_la_seccion(self):
+        from unittest.mock import patch
+        from tienda.propio import publicar_ml
+        publicar_ml._CACHE.clear()
+        self.admin(); self.preparar_ml()
+        pid = self.producto('VE0006', '', stock=1, talla='S')
+        from PIL import Image
+        fotos = Path(self.temp.name) / 'inventario_fotos'; fotos.mkdir(exist_ok=True)
+        Image.new('RGB', (600, 600), 'red').save(fotos / 'x.jpg')
+        with sqlite3.connect(self.db) as c:
+            c.execute("UPDATE productos SET foto='fotos/x.jpg' WHERE id=?", (pid,))
+
+        def ml(path, data=None, method=None):
+            if path.endswith('/attributes'):
+                return [{'id': 'BRAND', 'name': 'Marca', 'tags': {'required': True}}]  # no dice nada de guía
+            if path.startswith('/categories/'):
+                return {'path_from_root': [{'name': 'Vestidos'}]}
+            if path == '/items/validate':
+                raise publicar_ml.PublicarError('Attribute [SIZE_GRID_ID] is missing')
+            return {}
+        datos = dict(categoria='MLC9', titulo='Vestido Fiesta Mujer Azul', precio='9990', cantidad='1', tipo='gold_special',
+                     alto_cm='5', ancho_cm='30', largo_cm='40', peso_g='300', attr_BRAND='Genérica')
+        with patch('tienda.propio.publicar_ml._ml', side_effect=ml), \
+             patch('tienda.propio.publicar_ml.upload_photo', return_value='F'), \
+             patch('tienda.propio.publicar_ml._token', return_value='t'):
+            html = self.client.get(f'/admin/stock-propio/mercado-libre/publicar/{pid}?categoria=MLC9').get_data(as_text=True)
+            self.assertNotIn('<h3>Guía de talles *</h3>', html); self.assertIn('+ Agregar guía de talles', html)
+            self.post(f'mercado-libre/publicar/{pid}', accion='validar', **datos)
+            html = self.client.get(f'/admin/stock-propio/mercado-libre/publicar/{pid}?categoria=MLC9').get_data(as_text=True)
+        self.assertIn('<h3>Guía de talles *</h3>', html)
+        self.assertIn('necesita guía de talles', html)
+
+
 if __name__ == '__main__':
     unittest.main()

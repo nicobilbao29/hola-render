@@ -63,12 +63,16 @@ def publicar(pid):
             raise publicar_ml.PublicarError("Primero conecta tu cuenta de Mercado Libre en el panel de la tienda")
         if cat:
             ctx.update(cat={"id": cat, "nombre": publicar_ml.nombre_categoria(cat)}, attrs=publicar_ml.atributos(cat))
-            if publicar_ml.pide_guia(cat):  # ropa: ML exige guía de talles
-                aj = ajustes.obtener()
+            aj = ajustes.obtener()
+            # ML a veces no avisa en la categoría que pide guía: también se muestra si ya la pidió al publicar,
+            # si el producto ya tiene una, o si la agregas a mano
+            if (publicar_ml.pide_guia(cat) or f.get("pide_guia") or request.args.get("guia_si")
+                    or aj.get(f"guia_p{pid}")):
                 guia = f.get("guia") or aj.get(f"guia_p{pid}", "")  # cada producto (modelo) tiene su guía
                 ctx.update(pide_guia=True, guia=guia, filas=[], guias=publicar_ml.guias_guardadas(aj, cat))
                 if guia:
-                    ctx["filas"] = publicar_ml.filas_guia(guia)
+                    guia = publicar_ml.resolver_guia(guia)  # acepta el MLC de una publicación que ya la usa
+                    ctx.update(guia=guia, filas=publicar_ml.filas_guia(guia))
         else:
             ctx["sugerencias"] = publicar_ml.sugerir_categorias(titulo)
     except ValueError as ex:
@@ -83,7 +87,7 @@ def publicar(pid):
 def publicar_enviar(pid):
     p = productos.obtener(pid)
     f = request.form
-    abrir = False
+    abrir = guia_pedida = False
     try:
         if f.get("accion") == "guia":  # solo cargar las tallas de la guía escrita
             session["form_pub"] = {k: v[:500] for k, v in f.to_dict().items() if v}
@@ -95,7 +99,7 @@ def publicar_enviar(pid):
         else:
             item = publicar_ml.publicar(aviso, _fotos(p), f.get("descripcion", ""))
             if f.get("guia"):
-                ajustes.guardar({f"guia_p{pid}": f["guia"].strip()})  # la próxima vez ya viene puesta para este producto
+                ajustes.guardar({f"guia_p{pid}": publicar_ml.resolver_guia(f["guia"])})  # la próxima vez ya viene puesta para este producto
             medidas = {c: publicar_ml.medida(f.get(c) or p.get(c)) for _, c, _ in publicar_ml.PAQUETE}  # quedan en la ficha
             medidas["peso_g"] = round(medidas["peso_g"])
             guardar_producto({**p, **medidas, "codigo_ml": item["id"]}, pid)
@@ -110,6 +114,9 @@ def publicar_enviar(pid):
             return redirect(url_for("propio.productos.index", id=pid))
     except ValueError as ex:
         flash("Mercado Libre no lo aceptó:\n" + str(ex), "error")
+        if "SIZE_GRID" in str(ex).upper():  # ML pide guía de talles aunque la categoría no lo dijera
+            flash("Esta prenda necesita guía de talles: elígela o créala abajo, en «Guía de talles».", "error")
+            guia_pedida = True
         if "caracter" in str(ex).lower():  # aviso "genérico": abre los datos extra para completarlos
             flash("Completa más datos en «Más datos del producto» (personaje, género, edad, modelo...).", "error")
             abrir = True
@@ -121,6 +128,8 @@ def publicar_enviar(pid):
     session["form_pub"] = {k: v[:500] for k, v in f.to_dict().items() if v}  # la sesión vive en una cookie
     if abrir:
         session["form_pub"]["abrir_extra"] = "1"
+    if guia_pedida:
+        session["form_pub"]["pide_guia"] = "1"
     return redirect(url_for(".publicar", pid=pid, categoria=f.get("categoria", "")))
 
 
@@ -139,32 +148,39 @@ def guia(pid):
     p = productos.obtener(pid)
     cid = request.values.get("categoria", "")
     titulo = request.values.get("q") or p["nombre"]
-    genero, opciones = _genero(cid, request.values.get("genero", ""))
+    base = request.values.get("base", "").strip()  # guía existente (N° o MLC) que sirve de modelo
+    genero, opciones = (None, []) if base else _genero(cid, request.values.get("genero", ""))
     tipo = publicar_ml.CUERPO if request.values.get("tipo") == publicar_ml.CUERPO else publicar_ml.PRENDA
     ctx = dict(p=p, cid=cid, titulo=titulo, opciones=opciones if not genero else [], genero=genero, ficha=None,
-               tallas=publicar_ml.TALLAS, f=request.form, ref=publicar_ml.referencia, tipo=tipo,
-               PRENDA=publicar_ml.PRENDA, CUERPO=publicar_ml.CUERPO)
+               tallas=publicar_ml.TALLAS, f=request.form, ref=publicar_ml.referencia, tipo=tipo, base=base,
+               iniciales={}, n_filas=len(publicar_ml.TALLAS), PRENDA=publicar_ml.PRENDA, CUERPO=publicar_ml.CUERPO)
     try:
-        if genero:
+        if base:
+            ficha, iniciales, datos = publicar_ml.plantilla(base)
+            ficha["generales_listos"] = datos["generales"]
+            ctx.update(ficha=ficha, iniciales=iniciales, dominio=datos["dominio"], tipo=datos["tipo"],
+                       genero=("", ""), n_filas=max(len(publicar_ml.TALLAS), datos["filas"] + 2))
+            dom = datos["dominio"]
+        elif genero:
             dom = request.values.get("dominio") or publicar_ml.dominio(cid, titulo)
             ctx.update(dominio=dom, ficha=publicar_ml.ficha_guia(dom, genero, tipo))
+        if ctx["ficha"]:
+            columnas, n = ctx["ficha"]["columnas"], ctx["n_filas"]
             accion = request.form.get("hacer", "crear")
             if request.method == "POST" and accion == "descargar":
-                return tabla_csv.descargar(ctx["ficha"]["columnas"], request.form, len(publicar_ml.TALLAS),
-                                           request.form.get("nombre_tabla") or "tabla")
+                return tabla_csv.descargar(columnas, request.form, n, request.form.get("nombre_tabla") or "tabla")
             if request.method == "POST" and accion == "cargar":
                 try:
-                    ctx["f"] = {**request.form.to_dict(), **tabla_csv.leer(request.files.get("tabla"), ctx["ficha"]["columnas"],
-                                                                         len(publicar_ml.TALLAS))}
+                    ctx["f"] = {**request.form.to_dict(), **tabla_csv.leer(request.files.get("tabla"), columnas, n)}
                     flash("Tabla cargada: revísala y crea la guía.", "ok")
                 except ValueError as ex:
                     flash(str(ex), "error")
                 return render_template("propio/guia.html", **ctx)
             if request.method == "POST":
-                filas = [{c["id"]: request.form.get(f"c_{i}_{c['id']}", "") for c in ctx["ficha"]["columnas"]}
-                         for i in range(len(publicar_ml.TALLAS))]
+                filas = [{c["id"]: request.form.get(f"c_{i}_{c['id']}", "") for c in columnas} for i in range(n)]
                 nombre = request.form.get("nombre") or titulo
-                gid = publicar_ml.crear_guia(dom, genero, nombre, ctx["ficha"], filas, request.form.get("marca", ""), tipo)
+                gid = publicar_ml.crear_guia(dom, ctx["genero"], nombre, ctx["ficha"], filas,
+                                             request.form.get("marca", ""), ctx["tipo"])
                 ajustes.guardar({f"guia_p{pid}": gid, "guias": publicar_ml.recordar_guia(ajustes.obtener(), gid, nombre, cid)})
                 flash(f"Guía de talles creada: N° {gid}. Quedó puesta para este producto.", "ok")
                 return redirect(url_for(".publicar", pid=pid, categoria=cid))

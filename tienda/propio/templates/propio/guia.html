@@ -4,6 +4,13 @@
 <p class="nota-auto">Para: <b>{{ titulo }}</b>. Una guía por modelo: aunque dos prendas sean talla L, si son modelos distintos sus medidas cambian.
   <a href="{{ url_for('propio.mercadolibre.publicar', pid=p.id, categoria=cid) }}">Volver a publicar</a></p>
 
+<form class="caja barra" method="get">
+  <input type="hidden" name="categoria" value="{{ cid }}"><input type="hidden" name="q" value="{{ titulo }}">
+  <b>¿Ya tienes una guía en Mercado Libre?</b>
+  <input name="base" value="{{ base }}" placeholder="N° de la guía o MLC de una publicación que la use" style="flex:1;min-width:260px">
+  <button class="sec">Usarla como base</button>
+</form>
+
 {% if not genero %}
 <form class="caja barra" method="get">
   <input type="hidden" name="categoria" value="{{ cid }}"><input type="hidden" name="q" value="{{ titulo }}">
@@ -16,13 +23,15 @@
 {% elif ficha %}
 <form method="post" enctype="multipart/form-data" id="form-guia">
   <input type="hidden" name="categoria" value="{{ cid }}"><input type="hidden" name="q" value="{{ titulo }}">
-  <input type="hidden" name="genero" value="{{ genero[0] }}"><input type="hidden" name="dominio" value="{{ dominio }}"><input type="hidden" name="tipo" value="{{ tipo }}">
+  <input type="hidden" name="genero" value="{{ genero[0] }}"><input type="hidden" name="dominio" value="{{ dominio }}"><input type="hidden" name="tipo" value="{{ tipo }}"><input type="hidden" name="base" value="{{ base }}">
   <section class="caja">
     <div class="fila">
       <label class="campo"><span>Nombre de la guía</span><input name="nombre" value="{{ f.nombre or 'Guía ' ~ p.nombre }}"></label>
       {% if 'BRAND' in ficha.generales %}<label class="campo"><span>Marca</span><input name="marca" value="{{ f.marca or 'Genérica' }}"></label>{% endif %}
     </div>
-    {% if tipo == PRENDA %}
+    {% if base %}
+    <p class="suave">Copia de tu guía <b>{{ base }}</b>: mismas columnas. <b>Cambia las medidas</b> a las de este modelo y crea la guía nueva.</p>
+    {% elif tipo == PRENDA %}
     <p class="suave">Medidas de <b>esta prenda</b> en cm, medida estirada sobre la mesa. Si tienes una sola talla, llena una sola fila; usa «+ Agregar talla» para más.</p>
     {% else %}
     <p class="suave">Medidas del <b>cuerpo</b> en cm. Vienen medidas típicas para {{ genero[1]|lower }}: <b>ajústalas</b>, el comprador las ve.</p>
@@ -41,15 +50,15 @@
       <button type="button" class="sec mini" onclick="navigator.clipboard.writeText(document.getElementById('crudo').textContent); this.textContent='¡Copiado! Pégalo en el chat'">Copiar detalle</button></div>
       <pre id="crudo" style="white-space:pre-wrap;font-size:12px;max-height:200px;overflow:auto">{{ ficha.crudo }}</pre></div>
     {% endif %}
-    <p class="suave">Medidas de {{ 'la prenda' if tipo == PRENDA else 'el cuerpo' }} ·
-      <a href="{{ url_for('propio.mercadolibre.guia', pid=p.id, categoria=cid, q=titulo, genero=genero[0], tipo=(CUERPO if tipo == PRENDA else PRENDA)) }}">cambiar a medidas {{ 'del cuerpo' if tipo == PRENDA else 'de la prenda' }}</a></p>
+    {% if not base %}<p class="suave">Medidas de {{ 'la prenda' if tipo == PRENDA else 'el cuerpo' }} ·
+      <a href="{{ url_for('propio.mercadolibre.guia', pid=p.id, categoria=cid, q=titulo, genero=genero[0], tipo=(CUERPO if tipo == PRENDA else PRENDA)) }}">cambiar a medidas {{ 'del cuerpo' if tipo == PRENDA else 'de la prenda' }}</a></p>{% endif %}
     <div class="tabla alta"><table>
       <thead><tr>{% for c in ficha.columnas %}<th>{{ c.nombre }}{{ ' *' if c.obligatorio }}</th>{% endfor %}</tr></thead>
-      <tbody>{% for i in range(tallas|length) %}{% set llena = namespace(v=false) %}
-        {% for c in ficha.columnas %}{% set k = 'c_' ~ i ~ '_' ~ c.id %}{% if (f[k] if f[k] is defined else ref(c, genero[1], i, p.talla or '', tipo)) %}{% set llena.v = true %}{% endif %}{% endfor %}
+      <tbody>{% for i in range(n_filas) %}{% set llena = namespace(v=false) %}
+        {% for c in ficha.columnas %}{% set k = 'c_' ~ i ~ '_' ~ c.id %}{% if (f[k] if f[k] is defined else iniciales.get(k) or (ref(c, genero[1], i, p.talla or '', tipo) if i < tallas|length and not base else '')) %}{% set llena.v = true %}{% endif %}{% endfor %}
         <tr class="fila-talla" {{ 'hidden' if i > 0 and not llena.v }}>
         {% for c in ficha.columnas %}{% set k = 'c_' ~ i ~ '_' ~ c.id %}
-          <td><input name="{{ k }}" value="{{ f[k] if f[k] is defined else ref(c, genero[1], i, p.talla or '', tipo) }}" {% if c.valores %}list="l_{{ c.id }}"{% endif %} style="width:100%;min-width:70px"></td>
+          <td><input name="{{ k }}" value="{{ f[k] if f[k] is defined else iniciales.get(k) or (ref(c, genero[1], i, p.talla or '', tipo) if i < tallas|length and not base else '') }}" {% if c.valores %}list="l_{{ c.id }}"{% endif %} style="width:100%;min-width:70px"></td>
         {% endfor %}</tr>{% endfor %}</tbody>
     </table></div>
     <button type="button" class="sec mini" style="margin-top:10px" onclick="const r=document.querySelector('.fila-talla[hidden]'); if(r) r.hidden=false; else this.disabled=true">+ Agregar talla</button>
