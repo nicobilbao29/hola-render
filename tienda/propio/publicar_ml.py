@@ -186,3 +186,143 @@ def publicar(aviso, fotos, descripcion):
         except PublicarError:
             pass  # la publicación ya existe; la descripción se puede agregar después en ML
     return item
+
+
+# --- Crear una guía de talles (en Chile solo existen las personalizadas, SPECIFIC) ---
+# Medidas del cuerpo de referencia (cm) para partir; el vendedor las ajusta antes de crear la guía.
+TALLAS = ['XS', 'S', 'M', 'L', 'XL', 'XXL']
+REFERENCIA = {
+    'mujer': {'pecho': [80, 86, 92, 98, 104, 112], 'cintura': [62, 68, 74, 80, 86, 94], 'cadera': [88, 94, 100, 106, 112, 120]},
+    'hombre': {'pecho': [86, 92, 98, 104, 110, 118], 'cintura': [70, 76, 82, 88, 94, 102], 'cadera': [86, 92, 98, 104, 110, 118]},
+}
+
+
+def dominio(cid, titulo):
+    """Tipo de producto de ML para la categoría (ej. MLC-DRESSES -> DRESSES)."""
+    for r in _ml('/sites/MLC/domain_discovery/search?limit=8&q=' + quote(titulo[:120])):
+        if isinstance(r, dict) and r.get('category_id') == cid and r.get('domain_id'):
+            return str(r['domain_id']).split('-', 1)[-1]
+    raise PublicarError('No pude saber qué tipo de prenda es: escribe un nombre más claro (ej. "Vestido de fiesta mujer")')
+
+
+def _atributos_en(x):
+    if isinstance(x, dict):
+        if 'id' in x and 'value_type' in x:
+            yield x
+        for v in x.values():
+            yield from _atributos_en(v)
+    elif isinstance(x, list):
+        for v in x:
+            yield from _atributos_en(v)
+
+
+def _tags(a):
+    t = a.get('tags') or []
+    return {str(x) for x in t} if isinstance(t, list) else {k for k, v in t.items() if v}
+
+
+PRENDA, CUERPO = 'CLOTHING_MEASURE', 'BODY_MEASURE'
+
+
+def ficha_guia(dom, genero, tipo=PRENDA):
+    """Columnas de la guía para ese tipo de prenda y género. tipo: medidas de la PRENDA (cada modelo las suyas) o del CUERPO."""
+    spec = _ml(f'/domains/{quote(dom)}/technical_specs?section=grids',
+               {'attributes': [{'id': 'GENDER', 'values': [{'id': genero[0], 'name': genero[1]}]}]}, 'POST')
+    attrs = {}
+    for a in _atributos_en(spec):
+        attrs.setdefault(a['id'], a)
+    candidatos = [i for i, a in attrs.items() if 'main_attribute_candidate' in _tags(a)]
+    principal = 'SIZE' if 'SIZE' in candidatos or not candidatos else candidatos[0]
+    generales = [i for i, a in attrs.items() if 'grid_filter' in _tags(a) and i != 'GENDER']
+    columnas = []
+    for i, a in attrs.items():
+        t = _tags(a)
+        otro = CUERPO if tipo == PRENDA else PRENDA
+        if i in generales or i == 'GENDER' or otro in t:  # una guía no mezcla medidas de prenda y de cuerpo
+            continue
+        if i == principal or 'required' in t or tipo in t:
+            columnas.append({'id': i, 'nombre': a.get('name', i), 'obligatorio': i == principal or 'required' in t,
+                             'valores': [(v['id'], v['name']) for v in a.get('values') or [] if v.get('id')],
+                             'medida': tipo in t or a.get('value_type') == 'number_unit'})
+    columnas.sort(key=lambda c: (c['id'] != principal, not c['obligatorio']))
+    return {'principal': principal, 'generales': generales, 'columnas': columnas[:10]}
+
+
+def referencia(columna, genero_nombre, fila, talla='', tipo=PRENDA):
+    """Valor de partida de una celda. Prenda: solo la talla del producto en la primera fila (las medidas
+    son de cada modelo y las pones tú). Cuerpo: tallas XS-XXL con medidas típicas de pecho/cintura/cadera."""
+    es_talla = columna['id'] == 'SIZE' or 'TALL' in columna['nombre'].upper()
+    if tipo == PRENDA:
+        return talla if es_talla and fila == 0 else ''
+    if es_talla:
+        return TALLAS[fila]
+    if not columna['medida']:
+        return ''
+    ref = REFERENCIA.get(normalizar_txt(genero_nombre), {})
+    nombre = normalizar_txt(columna['nombre'])
+    for parte, valores in ref.items():
+        if parte in nombre or (parte == 'pecho' and 'busto' in nombre):
+            return str(valores[fila] + (6 if 'hasta' in nombre else 0))
+    return ''
+
+
+def normalizar_txt(t):
+    import unicodedata
+    return ''.join(c for c in unicodedata.normalize('NFKD', str(t).casefold()) if not unicodedata.combining(c))
+
+
+def crear_guia(dom, genero, nombre, ficha, filas, marca, tipo=PRENDA):
+    """filas: [{id_columna: texto}]. Devuelve el N° de la guía creada."""
+    cols = {c['id']: c for c in ficha['columnas']}
+
+    def valor(c, texto):
+        if c['valores']:
+            vid = {n.lower(): i for i, n in c['valores']}.get(texto.lower())
+            if not vid:
+                raise PublicarError(f'«{texto}» no es válido en {c["nombre"]}: elige uno de la lista')
+            return {'id': vid, 'name': texto}
+        return {'name': f'{texto} cm' if c['medida'] and texto.replace(',', '.').replace('.', '', 1).isdigit() else texto}
+
+    rows = []
+    for fila in filas:
+        if not (fila.get(ficha['principal']) or '').strip():
+            continue  # fila vacía: esa talla no va
+        attrs = []
+        for cid, texto in fila.items():
+            texto = (texto or '').strip()
+            if cid in cols and texto:
+                attrs.append({'id': cid, 'values': [valor(cols[cid], texto)]})
+            elif cid in cols and cols[cid]['obligatorio']:
+                raise PublicarError(f'Falta {cols[cid]["nombre"]} en la talla {fila[ficha["principal"]]}')
+        rows.append({'attributes': attrs})
+    if not rows:
+        raise PublicarError('Agrega al menos una talla')
+    generales = [{'id': 'GENDER', 'values': [{'id': genero[0], 'name': genero[1]}]}]
+    if 'BRAND' in ficha['generales'] and marca:
+        generales.append({'id': 'BRAND', 'values': [{'name': marca}]})
+    g = _ml('/catalog/charts', {'names': {'MLC': nombre[:100]}, 'domain_id': dom, 'site_id': 'MLC',
+                                'measure_type': tipo, 'attributes': generales,
+                                'main_attribute': {'attributes': [{'site_id': 'MLC', 'id': ficha['principal']}]},
+                                'rows': rows}, 'POST')
+    if not g.get('id'):
+        raise PublicarError('Mercado Libre no devolvió el número de la guía')
+    return str(g['id'])
+
+
+def guias_guardadas(ajustes_dict, cid):
+    """Guías creadas antes en esta categoría: [(id, nombre)], para reusarlas en el mismo modelo."""
+    try:
+        todas = json.loads(ajustes_dict.get('guias') or '[]')
+    except ValueError:
+        todas = []
+    return [(g['id'], g['nombre']) for g in todas if g.get('cat') == cid]
+
+
+def recordar_guia(ajustes_dict, gid, nombre, cid):
+    try:
+        todas = json.loads(ajustes_dict.get('guias') or '[]')
+    except ValueError:
+        todas = []
+    if not any(g.get('id') == gid for g in todas):
+        todas.append({'id': gid, 'nombre': nombre[:80], 'cat': cid})
+    return json.dumps(todas[-200:], ensure_ascii=False)

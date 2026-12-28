@@ -284,8 +284,87 @@ class InventarioPropioTest(unittest.TestCase):
             self.post(f'mercado-libre/publicar/{pid}', accion='publicar', guia_fila='664737:2', **datos)
         self.assertIn({'id': 'SIZE_GRID_ID', 'value_name': '664737'}, enviado['attributes'])
         self.assertIn({'id': 'SIZE_GRID_ROW_ID', 'value_name': '664737:2'}, enviado['attributes'])
-        with sqlite3.connect(self.db) as c:  # la guía queda recordada para esa categoría
-            self.assertEqual(c.execute("SELECT valor FROM ajustes WHERE clave='guia_MLC1'").fetchone()[0], '664737')
+        with sqlite3.connect(self.db) as c:  # la guía queda recordada para ese producto (modelo)
+            self.assertEqual(c.execute("SELECT valor FROM ajustes WHERE clave=?", (f'guia_p{pid}',)).fetchone()[0], '664737')
+
+
+    def test_crear_guia_de_talles_en_la_app(self):
+        from unittest.mock import patch
+        from tienda.propio import publicar_ml
+        publicar_ml._CACHE.clear()
+        self.admin(); self.preparar_ml()
+        pid = self.producto('VE0002', '', stock=1, talla='M')
+        creada = {}
+
+        def ml(path, data=None, method=None):
+            if path.endswith('/attributes'):
+                return [{'id': 'GENDER', 'name': 'Género', 'tags': {'required': True},
+                         'values': [{'id': '339665', 'name': 'Mujer'}, {'id': '339666', 'name': 'Hombre'}]},
+                        {'id': 'SIZE_GRID_ID', 'name': 'Guía', 'tags': {'required': True}}]
+            if 'domain_discovery' in path:
+                return [{'category_id': 'MLC1', 'domain_id': 'MLC-DRESSES'}]
+            if path.startswith('/domains/DRESSES/technical_specs'):
+                assert data['attributes'][0]['values'][0]['id'] == '339665'
+                return {'input': {'groups': [{'components': [{'attributes': [
+                    {'id': 'SIZE', 'name': 'Talla', 'value_type': 'string', 'tags': ['required', 'main_attribute_candidate']},
+                    {'id': 'BRAND', 'name': 'Marca', 'value_type': 'string', 'tags': ['grid_filter']},
+                    {'id': 'BODY_CHEST_FROM', 'name': 'Contorno de pecho desde', 'value_type': 'number_unit', 'tags': ['required', 'BODY_MEASURE']},
+                    {'id': 'GARMENT_LENGTH', 'name': 'Largo prenda', 'value_type': 'number_unit', 'tags': ['CLOTHING_MEASURE']}]}]}]}}
+            if path == '/catalog/charts':
+                creada.update(data); return {'id': '900001'}
+            return {}
+        with patch('tienda.propio.publicar_ml._ml', side_effect=ml):
+            url = f'/admin/stock-propio/mercado-libre/guia/{pid}?categoria=MLC1&q=Vestido+fiesta'
+            self.assertIn('Mujer', self.client.get(url).get_data(as_text=True))           # primero elige género
+            # por defecto: medidas de la prenda, sin valores inventados; la primera fila trae la talla del producto
+            html = self.client.get(url + '&genero=339665').get_data(as_text=True)
+            self.assertIn('Largo prenda', html); self.assertNotIn('Contorno de pecho', html)
+            self.assertIn('name="c_0_SIZE" value="M"', html); self.assertNotIn('value="86"', html)
+            # medidas del cuerpo: vienen referencias típicas
+            html = self.client.get(url + '&genero=339665&tipo=BODY_MEASURE').get_data(as_text=True)
+            self.assertIn('Contorno de pecho desde *', html); self.assertNotIn('Largo prenda', html)
+            self.assertIn('value="86"', html)                                               # referencia: pecho talla S mujer
+            datos = {'categoria': 'MLC1', 'q': 'Vestido fiesta', 'genero': '339665', 'dominio': 'DRESSES', 'nombre': 'Guía vestidos', 'tipo': 'BODY_MEASURE',
+                     'marca': 'Genérica', 'c_0_SIZE': 'S', 'c_0_BODY_CHEST_FROM': '86', 'c_1_SIZE': 'M', 'c_1_BODY_CHEST_FROM': '92'}
+            r = self.post(f'mercado-libre/guia/{pid}', **datos)
+        self.assertEqual((creada['domain_id'], creada['site_id']), ('DRESSES', 'MLC'))
+        self.assertEqual(creada['main_attribute'], {'attributes': [{'site_id': 'MLC', 'id': 'SIZE'}]})
+        self.assertIn({'id': 'BRAND', 'values': [{'name': 'Genérica'}]}, creada['attributes'])
+        self.assertEqual(creada['rows'], [
+            {'attributes': [{'id': 'SIZE', 'values': [{'name': 'S'}]}, {'id': 'BODY_CHEST_FROM', 'values': [{'name': '86 cm'}]}]},
+            {'attributes': [{'id': 'SIZE', 'values': [{'name': 'M'}]}, {'id': 'BODY_CHEST_FROM', 'values': [{'name': '92 cm'}]}]}])
+        self.assertEqual(creada['measure_type'], 'BODY_MEASURE')
+        with sqlite3.connect(self.db) as c:
+            self.assertEqual(c.execute("SELECT valor FROM ajustes WHERE clave=?", (f'guia_p{pid}',)).fetchone()[0], '900001')
+            self.assertIn('Guía vestidos', c.execute("SELECT valor FROM ajustes WHERE clave='guias'").fetchone()[0])
+
+
+    def test_tabla_de_medidas_se_descarga_y_se_vuelve_a_cargar(self):
+        import io
+        from unittest.mock import patch
+        from tienda.propio import publicar_ml
+        publicar_ml._CACHE.clear()
+        self.admin(); self.preparar_ml()
+        pid = self.producto('VE0003', '', stock=1, talla='L')
+        ficha = {'principal': 'SIZE', 'generales': [], 'columnas': [
+            {'id': 'SIZE', 'nombre': 'Talla', 'obligatorio': True, 'valores': [], 'medida': False},
+            {'id': 'GARMENT_LENGTH', 'nombre': 'Largo de la prenda', 'obligatorio': True, 'valores': [], 'medida': True}]}
+        base = {'categoria': 'MLC1', 'q': 'Vestido', 'genero': '339665', 'dominio': 'DRESSES', 'tipo': 'CLOTHING_MEASURE'}
+        with patch('tienda.propio.web.mercadolibre._genero', return_value=(('339665', 'Mujer'), [])), \
+             patch('tienda.propio.publicar_ml.ficha_guia', return_value=ficha):
+            html = self.client.get(f'/admin/stock-propio/mercado-libre/guia/{pid}', query_string=base).get_data(as_text=True)
+            self.assertEqual(html.count('class="fila-talla" hidden'), 5)          # una sola talla visible: la del producto
+            r = self.post(f'mercado-libre/guia/{pid}', accion='descargar', nombre_tabla='tabla vestidos',
+                          c_0_SIZE='L', c_0_GARMENT_LENGTH='120', **base)
+            self.assertIn('tabla vestidos.csv', r.headers['Content-Disposition'])
+            csv = r.get_data(as_text=True)
+            self.assertEqual(csv.lstrip('\ufeff').splitlines(), ['Talla;Largo de la prenda', 'L;120'])
+            r = self.client.post(f'/admin/stock-propio/mercado-libre/guia/{pid}', content_type='multipart/form-data',
+                                 data={'csrf_token': 'tok', 'accion': 'cargar', **base,
+                                       'tabla': (io.BytesIO('Talla;Largo de la prenda\nM;115\nL;120\n'.encode()), 'tabla vestidos.csv')})
+            html = r.get_data(as_text=True)
+        self.assertIn('name="c_0_SIZE" value="M"', html); self.assertIn('name="c_1_GARMENT_LENGTH" value="120"', html)
+        self.assertEqual(html.count('class="fila-talla" hidden'), 4)
 
 
 if __name__ == '__main__':

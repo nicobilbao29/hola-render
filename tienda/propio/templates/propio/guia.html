@@ -1,0 +1,52 @@
+{% extends "propio/base.html" %}
+{% block titulo %}Crear guía de talles{% endblock %}
+{% block contenido %}
+<p class="nota-auto">Para: <b>{{ titulo }}</b>. Una guía por modelo: aunque dos prendas sean talla L, si son modelos distintos sus medidas cambian.
+  <a href="{{ url_for('propio.mercadolibre.publicar', pid=p.id, categoria=cid) }}">Volver a publicar</a></p>
+
+{% if not genero %}
+<form class="caja barra" method="get">
+  <input type="hidden" name="categoria" value="{{ cid }}"><input type="hidden" name="q" value="{{ titulo }}">
+  <label class="campo"><span>Medidas de</span>
+    <select name="tipo"><option value="{{ PRENDA }}">La prenda (mides la ropa)</option><option value="{{ CUERPO }}">El cuerpo (busto, cintura, cadera)</option></select></label>
+  <label class="campo"><span>¿Para quién es?</span>
+    <select name="genero" required><option value="">—</option>{% for vid, n in opciones %}<option value="{{ vid }}">{{ n }}</option>{% endfor %}</select></label>
+  <button>Siguiente</button>
+</form>
+{% elif ficha %}
+<form method="post" enctype="multipart/form-data">
+  <input type="hidden" name="categoria" value="{{ cid }}"><input type="hidden" name="q" value="{{ titulo }}">
+  <input type="hidden" name="genero" value="{{ genero[0] }}"><input type="hidden" name="dominio" value="{{ dominio }}"><input type="hidden" name="tipo" value="{{ tipo }}">
+  <section class="caja">
+    <div class="fila">
+      <label class="campo"><span>Nombre de la guía</span><input name="nombre" value="{{ f.nombre or 'Guía ' ~ p.nombre }}"></label>
+      {% if 'BRAND' in ficha.generales %}<label class="campo"><span>Marca</span><input name="marca" value="{{ f.marca or 'Genérica' }}"></label>{% endif %}
+    </div>
+    {% if tipo == PRENDA %}
+    <p class="suave">Medidas de <b>esta prenda</b> en cm, medida estirada sobre la mesa. Si tienes una sola talla, llena una sola fila; usa «+ Agregar talla» para más.</p>
+    {% else %}
+    <p class="suave">Medidas del <b>cuerpo</b> en cm. Vienen medidas típicas para {{ genero[1]|lower }}: <b>ajústalas</b>, el comprador las ve.</p>
+    {% endif %}
+    <div class="barra">
+      <label class="boton sec">Cargar tabla (.csv)<input type="file" name="tabla" accept=".csv" hidden onchange="this.form.querySelector('[value=cargar]').click()"></label>
+      <button class="sec" name="accion" value="cargar" formnovalidate hidden>Cargar</button>
+      <span class="relleno"></span>
+      <input name="nombre_tabla" placeholder="Nombre, ej. tabla vestidos" value="{{ f.nombre_tabla or '' }}" style="max-width:240px">
+      <button class="sec" name="accion" value="descargar" formnovalidate>Descargar tabla</button>
+    </div>
+    <div class="tabla alta"><table>
+      <thead><tr>{% for c in ficha.columnas %}<th>{{ c.nombre }}{{ ' *' if c.obligatorio }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for i in range(tallas|length) %}{% set llena = namespace(v=false) %}
+        {% for c in ficha.columnas %}{% set k = 'c_' ~ i ~ '_' ~ c.id %}{% if (f[k] if f[k] is defined else ref(c, genero[1], i, p.talla or '', tipo)) %}{% set llena.v = true %}{% endif %}{% endfor %}
+        <tr class="fila-talla" {{ 'hidden' if i > 0 and not llena.v }}>
+        {% for c in ficha.columnas %}{% set k = 'c_' ~ i ~ '_' ~ c.id %}
+          <td><input name="{{ k }}" value="{{ f[k] if f[k] is defined else ref(c, genero[1], i, p.talla or '', tipo) }}" {% if c.valores %}list="l_{{ c.id }}"{% endif %} style="width:100%;min-width:70px"></td>
+        {% endfor %}</tr>{% endfor %}</tbody>
+    </table></div>
+    <button type="button" class="sec mini" style="margin-top:10px" onclick="const r=document.querySelector('.fila-talla[hidden]'); if(r) r.hidden=false; else this.disabled=true">+ Agregar talla</button>
+    {% for c in ficha.columnas if c.valores %}<datalist id="l_{{ c.id }}">{% for vid, n in c.valores %}<option value="{{ n }}">{% endfor %}</datalist>{% endfor %}
+  </section>
+  <div class="acciones"><button onclick="return confirm('¿Crear la guía en Mercado Libre?')">Crear guía en Mercado Libre</button></div>
+</form>
+{% endif %}
+{% endblock %}

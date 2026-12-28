@@ -54,11 +54,13 @@
       {% endif %}
       {% if pide_guia %}
       <h3>Guía de talles *</h3>
-      <p class="suave">Mercado Libre exige una guía de talles para ropa. Créala una vez en Mercado Libre (Publicaciones → Guías de talles) y escribe aquí su número.</p>
+      <p class="suave">Mercado Libre exige una guía de talles para ropa. Cada modelo tiene sus medidas: crea una guía por modelo, o reusa la de otro producto del mismo modelo (aparecen al escribir en N° de guía).</p>
       <div class="fila">
-        <label class="campo"><span>N° de guía</span><input name="guia" value="{{ guia }}" inputmode="numeric" placeholder="ej. 664737"></label>
+        <label class="campo"><span>N° de guía</span><input name="guia" value="{{ guia }}" inputmode="numeric" placeholder="ej. 664737" list="guias-ant"></label>
+        <datalist id="guias-ant">{% for gid, gn in guias %}<option value="{{ gid }}">{{ gn }}</option>{% endfor %}</datalist>
         <button class="sec" name="accion" value="guia" formnovalidate>Cargar tallas</button>
       </div>
+      <p><a href="{{ url_for('propio.mercadolibre.guia', pid=p.id, categoria=cat.id, q=f.titulo or titulo, genero=f.attr_GENDER or '') }}">Crear guía para este modelo →</a></p>
       {% if filas %}
         <label class="campo"><span>Talla de esta prenda *</span><select name="guia_fila"><option value="">—</option>
           {% for fid, texto in filas %}<option value="{{ fid }}" {{ 'selected' if f.guia_fila == fid or (not f.guia_fila and texto.split(' · ')[0]|lower == (f.attr_SIZE or '')|lower) }}>{{ texto }}</option>{% endfor %}
