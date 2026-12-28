@@ -14,7 +14,7 @@
   <button>Siguiente</button>
 </form>
 {% elif ficha %}
-<form method="post" enctype="multipart/form-data">
+<form method="post" enctype="multipart/form-data" id="form-guia">
   <input type="hidden" name="categoria" value="{{ cid }}"><input type="hidden" name="q" value="{{ titulo }}">
   <input type="hidden" name="genero" value="{{ genero[0] }}"><input type="hidden" name="dominio" value="{{ dominio }}"><input type="hidden" name="tipo" value="{{ tipo }}">
   <section class="caja">
@@ -28,11 +28,10 @@
     <p class="suave">Medidas del <b>cuerpo</b> en cm. Vienen medidas típicas para {{ genero[1]|lower }}: <b>ajústalas</b>, el comprador las ve.</p>
     {% endif %}
     <div class="barra">
-      <label class="boton sec">Cargar tabla (.csv)<input type="file" name="tabla" accept=".csv" hidden onchange="this.form.querySelector('[value=cargar]').click()"></label>
-      <button class="sec" name="accion" value="cargar" formnovalidate hidden>Cargar</button>
+      <label class="boton sec">Cargar tabla (.csv)<input type="file" name="tabla" accept=".csv" hidden onchange="hacer(this.form, 'cargar')"></label>
       <span class="relleno"></span>
       <input name="nombre_tabla" placeholder="Nombre, ej. tabla vestidos" value="{{ f.nombre_tabla or '' }}" style="max-width:240px">
-      <button class="sec" name="accion" value="descargar" formnovalidate>Descargar tabla</button>
+      <button type="button" class="sec" onclick="hacer(this.form, 'descargar')">Descargar tabla</button>
     </div>
     <div class="tabla alta"><table>
       <thead><tr>{% for c in ficha.columnas %}<th>{{ c.nombre }}{{ ' *' if c.obligatorio }}</th>{% endfor %}</tr></thead>
@@ -48,5 +47,19 @@
   </section>
   <div class="acciones"><button onclick="return confirm('¿Crear la guía en Mercado Libre?')">Crear guía en Mercado Libre</button></div>
 </form>
+<script>
+  // Cargar y descargar mandan el formulario con su acción; "Crear guía" es el único botón que envía.
+  function hacer(form, accion) {
+    const h = document.createElement('input'); h.type = 'hidden'; h.name = 'hacer'; h.value = accion;
+    form.appendChild(h); form.submit(); h.remove();
+  }
+  // Enter en la tabla pasa a la celda siguiente (no envía el formulario)
+  document.getElementById('form-guia').addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+    e.preventDefault();
+    const campos = [...e.currentTarget.querySelectorAll('input:not([type=hidden]):not([type=file])')].filter(i => i.offsetParent);
+    const sig = campos[campos.indexOf(e.target) + 1]; if (sig) sig.focus();
+  });
+</script>
 {% endif %}
 {% endblock %}

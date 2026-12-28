@@ -354,13 +354,13 @@ class InventarioPropioTest(unittest.TestCase):
              patch('tienda.propio.publicar_ml.ficha_guia', return_value=ficha):
             html = self.client.get(f'/admin/stock-propio/mercado-libre/guia/{pid}', query_string=base).get_data(as_text=True)
             self.assertEqual(html.count('class="fila-talla" hidden'), 5)          # una sola talla visible: la del producto
-            r = self.post(f'mercado-libre/guia/{pid}', accion='descargar', nombre_tabla='tabla vestidos',
+            r = self.post(f'mercado-libre/guia/{pid}', hacer='descargar', nombre_tabla='tabla vestidos',
                           c_0_SIZE='L', c_0_GARMENT_LENGTH='120', **base)
             self.assertIn('tabla vestidos.csv', r.headers['Content-Disposition'])
             csv = r.get_data(as_text=True)
             self.assertEqual(csv.lstrip('\ufeff').splitlines(), ['Talla;Largo de la prenda', 'L;120'])
             r = self.client.post(f'/admin/stock-propio/mercado-libre/guia/{pid}', content_type='multipart/form-data',
-                                 data={'csrf_token': 'tok', 'accion': 'cargar', **base,
+                                 data={'csrf_token': 'tok', 'hacer': 'cargar', **base,
                                        'tabla': (io.BytesIO('Talla;Largo de la prenda\nM;115\nL;120\n'.encode()), 'tabla vestidos.csv')})
             html = r.get_data(as_text=True)
         self.assertIn('name="c_0_SIZE" value="M"', html); self.assertIn('name="c_1_GARMENT_LENGTH" value="120"', html)

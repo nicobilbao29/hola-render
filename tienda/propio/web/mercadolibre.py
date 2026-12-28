@@ -148,7 +148,7 @@ def guia(pid):
         if genero:
             dom = request.values.get("dominio") or publicar_ml.dominio(cid, titulo)
             ctx.update(dominio=dom, ficha=publicar_ml.ficha_guia(dom, genero, tipo))
-            accion = request.form.get("accion", "crear")
+            accion = request.form.get("hacer", "crear")
             if request.method == "POST" and accion == "descargar":
                 return tabla_csv.descargar(ctx["ficha"]["columnas"], request.form, len(publicar_ml.TALLAS),
                                            request.form.get("nombre_tabla") or "tabla")
