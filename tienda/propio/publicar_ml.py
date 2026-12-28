@@ -5,6 +5,7 @@ Pasos: sugerir categoría -> pedir sus atributos obligatorios -> validar (sin pu
 import io
 import json
 import math
+import re
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
@@ -206,8 +207,9 @@ def dominio(cid, titulo):
 
 
 def _atributos_en(x):
+    """Busca atributos en cualquier parte de la respuesta de ML (su forma cambia según el endpoint)."""
     if isinstance(x, dict):
-        if 'id' in x and 'value_type' in x:
+        if isinstance(x.get('id'), str) and re.fullmatch(r'[A-Z][A-Z0-9_]+', x['id']) and ('name' in x or 'tags' in x):
             yield x
         for v in x.values():
             yield from _atributos_en(v)
@@ -224,6 +226,18 @@ def _tags(a):
 PRENDA, CUERPO = 'CLOTHING_MEASURE', 'BODY_MEASURE'
 
 
+def _clase(a):
+    """PRENDA, CUERPO o '' (no es medida) para un atributo de la guía."""
+    t, i = _tags(a), a['id']
+    if PRENDA in t or i.startswith('GARMENT_'):
+        return PRENDA
+    if CUERPO in t or i.startswith('BODY_'):
+        return CUERPO
+    if a.get('value_type') == 'number_unit' and 'FOOT' not in i:
+        return CUERPO  # medidas sin marca: ML las trata como del cuerpo
+    return ''
+
+
 def ficha_guia(dom, genero, tipo=PRENDA):
     """Columnas de la guía para ese tipo de prenda y género. tipo: medidas de la PRENDA (cada modelo las suyas) o del CUERPO."""
     spec = _ml(f'/domains/{quote(dom)}/technical_specs?section=grids',
@@ -233,19 +247,20 @@ def ficha_guia(dom, genero, tipo=PRENDA):
         attrs.setdefault(a['id'], a)
     candidatos = [i for i, a in attrs.items() if 'main_attribute_candidate' in _tags(a)]
     principal = 'SIZE' if 'SIZE' in candidatos or not candidatos else candidatos[0]
-    generales = [i for i, a in attrs.items() if 'grid_filter' in _tags(a) and i != 'GENDER']
-    columnas = []
+    generales = [i for i, a in attrs.items() if 'grid_filter' in _tags(a) and i not in ('GENDER', principal)]
+    columnas = [{'id': principal, 'nombre': (attrs.get(principal) or {}).get('name') or 'Talla', 'obligatorio': True,
+                 'valores': [], 'medida': False}]  # la talla va siempre, aunque ML no la nombre
     for i, a in attrs.items():
-        t = _tags(a)
-        otro = CUERPO if tipo == PRENDA else PRENDA
-        if i in generales or i == 'GENDER' or otro in t:  # una guía no mezcla medidas de prenda y de cuerpo
+        t, clase = _tags(a), _clase(a)
+        if i in generales or i in ('GENDER', principal, 'SIZE_GRID_ID', 'SIZE_GRID_ROW_ID') or (clase and clase != tipo):
             continue
-        if i == principal or 'required' in t or tipo in t:
-            columnas.append({'id': i, 'nombre': a.get('name', i), 'obligatorio': i == principal or 'required' in t,
-                             'valores': [(v['id'], v['name']) for v in a.get('values') or [] if v.get('id')],
-                             'medida': tipo in t or a.get('value_type') == 'number_unit'})
-    columnas.sort(key=lambda c: (c['id'] != principal, not c['obligatorio']))
-    return {'principal': principal, 'generales': generales, 'columnas': columnas[:10]}
+        if 'required' in t or clase == tipo or 'FILTRABLE' in i:
+            columnas.append({'id': i, 'nombre': a.get('name', i), 'obligatorio': 'required' in t,
+                             'valores': [(v['id'], v['name']) for v in a.get('values') or [] if isinstance(v, dict) and v.get('id')],
+                             'medida': clase == tipo})
+    columnas = [columnas[0]] + sorted(columnas[1:], key=lambda c: not c['obligatorio'])[:12]
+    crudo = '' if len(columnas) > 1 else json.dumps(spec, ensure_ascii=False)[:4000]  # para revisar qué mandó ML
+    return {'principal': principal, 'generales': generales, 'columnas': columnas, 'crudo': crudo}
 
 
 def referencia(columna, genero_nombre, fila, talla='', tipo=PRENDA):

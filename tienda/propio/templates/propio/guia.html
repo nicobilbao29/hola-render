@@ -33,6 +33,14 @@
       <input name="nombre_tabla" placeholder="Nombre, ej. tabla vestidos" value="{{ f.nombre_tabla or '' }}" style="max-width:240px">
       <button type="button" class="sec" onclick="hacer(this.form, 'descargar')">Descargar tabla</button>
     </div>
+    {% if ficha.crudo %}
+    <p class="aviso error">Mercado Libre no informó qué medidas lleva esta guía, así que por ahora solo puedes poner la talla.
+      Prueba con <a href="{{ url_for('propio.mercadolibre.guia', pid=p.id, categoria=cid, q=titulo, genero=genero[0], tipo=(CUERPO if tipo == PRENDA else PRENDA)) }}">medidas {{ 'del cuerpo' if tipo == PRENDA else 'de la prenda' }}</a>,
+      o copia el detalle de abajo y mándaselo a quien te ayuda con la app.</p>
+    <details><summary>Detalle técnico de Mercado Libre</summary><pre style="white-space:pre-wrap;font-size:12px">{{ ficha.crudo }}</pre></details>
+    {% endif %}
+    <p class="suave">Medidas de {{ 'la prenda' if tipo == PRENDA else 'el cuerpo' }} ·
+      <a href="{{ url_for('propio.mercadolibre.guia', pid=p.id, categoria=cid, q=titulo, genero=genero[0], tipo=(CUERPO if tipo == PRENDA else PRENDA)) }}">cambiar a medidas {{ 'del cuerpo' if tipo == PRENDA else 'de la prenda' }}</a></p>
     <div class="tabla alta"><table>
       <thead><tr>{% for c in ficha.columnas %}<th>{{ c.nombre }}{{ ' *' if c.obligatorio }}</th>{% endfor %}</tr></thead>
       <tbody>{% for i in range(tallas|length) %}{% set llena = namespace(v=false) %}

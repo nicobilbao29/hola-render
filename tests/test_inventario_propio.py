@@ -367,5 +367,26 @@ class InventarioPropioTest(unittest.TestCase):
         self.assertEqual(html.count('class="fila-talla" hidden'), 4)
 
 
+    def test_guia_sin_medidas_de_ml_igual_deja_poner_la_talla(self):
+        from unittest.mock import patch
+        from tienda.propio import publicar_ml
+        self.admin(); self.preparar_ml()
+        pid = self.producto('VE0004', '', stock=1, talla='L')
+        raro = {'algo': [{'otra_cosa': 1}]}  # respuesta de ML sin atributos reconocibles
+        with patch('tienda.propio.web.mercadolibre._genero', return_value=(('339665', 'Mujer'), [])), \
+             patch('tienda.propio.publicar_ml.dominio', return_value='DRESSES'), \
+             patch('tienda.propio.publicar_ml._ml', return_value=raro):
+            html = self.client.get(f'/admin/stock-propio/mercado-libre/guia/{pid}?categoria=MLC1&q=Vestido&genero=339665').get_data(as_text=True)
+        self.assertIn('name="c_0_SIZE" value="L"', html)       # la talla siempre se puede escribir
+        self.assertIn('no informó qué medidas', html); self.assertIn('otra_cosa', html)
+        # y las medidas se reconocen aunque ML no use value_type ni etiquetas de tipo de medida
+        spec = {'groups': [{'attributes': [{'id': 'SIZE', 'name': 'Talla', 'tags': ['required']},
+                                            {'id': 'GARMENT_LENGTH', 'name': 'Largo', 'tags': ['required']},
+                                            {'id': 'BODY_CHEST', 'name': 'Pecho', 'tags': []}]}]}
+        with patch('tienda.propio.publicar_ml._ml', return_value=spec):
+            ids = [c['id'] for c in publicar_ml.ficha_guia('DRESSES', ('339665', 'Mujer'))['columnas']]
+        self.assertEqual(ids, ['SIZE', 'GARMENT_LENGTH'])
+
+
 if __name__ == '__main__':
     unittest.main()
